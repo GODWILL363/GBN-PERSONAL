@@ -1,9 +1,10 @@
 // ui/login.js — split from App.js (code unchanged; only imports and exports were added)
 import { labExport } from "../workbench/export";
+import { Logo } from "./Logo";
 import { useEffect, useState } from "react";
 import { dlCSV, dlPDF, fmtVal, useIsMobile } from "../core/fetch";
 import { US } from "../core/store";
-import { C, COUNTRIES, Ico, PLANS, checkPw, checkUn, globalCSS, ink, pwRules } from "../core/theme";
+import { C, COUNTRIES, Ico, PLANS, checkPw, checkUn, globalCSS, ink, pwRules, vh } from "../core/theme";
 
 // ── CSV Import & Frequency Auto-Detection ────────────────────────────────────
 // CSV/TSV reader: quoted fields may hold commas, quotes ("") and line breaks, e.g. "Egypt, Arab Rep."
@@ -114,11 +115,11 @@ function AcceptInvite({ token, onLogin, onCancel }){
   const inp={width:"100%",boxSizing:"border-box",background:C.card,border:`1px solid ${C.border}`,borderRadius:6,color:C.text,padding:"10px 12px",fontSize:14,fontFamily:C.font,marginBottom:12};
   const lab={color:C.mid,fontSize:11,fontFamily:C.mono,letterSpacing:"0.12em",textTransform:"uppercase",marginBottom:6,display:"block"};
   return(
-    <div style={{background:C.bg,minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:16,fontFamily:C.font}}>
+    <div style={{background:C.bg,minHeight:vh(100),display:"flex",alignItems:"center",justifyContent:"center",padding:16,fontFamily:C.font}}>
       <form onSubmit={go} style={{background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:10,padding:"32px 36px",width:"100%",maxWidth:420}}>
         <h1 style={{color:C.text,fontSize:20,margin:"0 0 6px"}}>Welcome to EcoScope</h1>
         {!info&&!err&&<p style={{color:C.mid,fontSize:13}}>Checking your invitation…</p>}
-        {info&&<p style={{color:C.mid,fontSize:13,margin:"0 0 18px"}}>You were invited as <b style={{color:C.text}}>{info.email}</b>. Choose a username and password to finish.</p>}
+        {info&&<p style={{color:C.mid,fontSize:13,margin:"0 0 18px"}}>{info.org?<>You are joining the <b style={{color:C.text}}>{info.org}</b> workspace as <b style={{color:C.text}}>{info.email}</b>. Choose a username and password for this organisation login; it is separate from any personal EcoScope account.</>:<>You were invited as <b style={{color:C.text}}>{info.email}</b>. Choose a username and password to finish.</>}</p>}
         {info&&<>
           <label style={lab} htmlFor="inv-u">Username</label><input id="inv-u" autoComplete="username" value={u} onChange={e=>setU(e.target.value)} style={inp}/>
           <label style={lab} htmlFor="inv-p">Password</label><input id="inv-p" type="password" autoComplete="new-password" value={p} onChange={e=>setP(e.target.value)} style={inp}/>
@@ -146,7 +147,7 @@ function ResetPassword({ token, onLogin, onCancel }){
   const inp={width:"100%",boxSizing:"border-box",background:C.card,border:`1px solid ${C.border}`,borderRadius:6,color:C.text,padding:"10px 12px",fontSize:14,fontFamily:C.font,marginBottom:12};
   const lab={color:C.mid,fontSize:11,fontFamily:C.mono,letterSpacing:"0.12em",textTransform:"uppercase",marginBottom:6,display:"block"};
   return(
-    <div style={{background:C.bg,minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:16,fontFamily:C.font}}>
+    <div style={{background:C.bg,minHeight:vh(100),display:"flex",alignItems:"center",justifyContent:"center",padding:16,fontFamily:C.font}}>
       <form onSubmit={go} style={{background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:10,padding:"32px 36px",width:"100%",maxWidth:420}}>
         <h1 style={{color:C.text,fontSize:20,margin:"0 0 6px"}}>Choose a new password</h1>
         {!name&&!err&&<p style={{color:C.mid,fontSize:13}}>Checking your link…</p>}
@@ -168,7 +169,7 @@ function Login({onLogin, notice=""}){
   const [u,setU]=useState(""); const [email,setEmail]=useState("");
   const [p,setP]=useState(""); const [p2,setP2]=useState("");
   const [err,setErr]=useState(""); const [loading,setLoading]=useState(false);
-  const [ok,setOk]=useState(""); const [showPw,setShowPw]=useState(false);
+  const [ok,setOk]=useState(""); const [showPw,setShowPw]=useState(false); const [orgName,setOrgName]=useState("");
 
   // Live validation
   const unErrs=u.trim()?checkUn(u):[];
@@ -187,6 +188,15 @@ function Login({onLogin, notice=""}){
         if(!r.ok) setErr(j.error||"Could not send the reset email. Please try again."); else setOk(j.message||"If an account uses that email, a reset link is on its way."); }
       catch(_){ setErr("Could not reach EcoScope. Please try again."); }
       setLoading(false);return;
+    }
+    if(mode==="org"){
+      if(orgName.trim().length<2){setErr("Enter the organisation's name");return;}
+      if(!email.trim()||!email.includes("@")){setErr("Enter the organisation's email");return;}
+      const pe=checkPw(p); if(pe.length){setErr(pe[0]);return;}
+      if(p!==p2){setErr("Passwords do not match");return;}
+      setLoading(true); const res=await US.orgSignup({org_name:orgName.trim(),email:email.trim(),password:p}); setLoading(false);
+      if(res.error){setErr(res.error);return;}
+      onLogin({...res.user,initials:orgName.trim().slice(0,2).toUpperCase(),avatarColor:"#b39ddb"}); return;
     }
     if(mode==="register"){
       const ue=checkUn(u); if(ue.length){setErr(ue[0]);return;}
@@ -229,36 +239,56 @@ function Login({onLogin, notice=""}){
   };
 
   return(
-    <div style={{background:C.bg,minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:C.font,color:C.text,position:"relative",overflow:"auto",padding:16}}>
+    <div style={{background:C.bg,minHeight:vh(100),display:"flex",alignItems:"center",justifyContent:"center",fontFamily:C.font,color:C.text,position:"relative",overflow:"auto",padding:16}}>
       <style>{globalCSS()}</style>
       <div style={{position:"absolute",inset:0,backgroundImage:`linear-gradient(${C.border}66 1px,transparent 1px),linear-gradient(90deg,${C.border}66 1px,transparent 1px)`,backgroundSize:"32px 32px",opacity:.5,pointerEvents:"none"}}/>
             <div style={{background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:6,padding:"36px 40px 28px",width:"100%",maxWidth:440,position:"relative",boxShadow:C.shadow}}>
         <div style={{textAlign:"center",marginBottom:22}}>
-          <div style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:54,height:54,background:`${C.gold}`,borderRadius:8,fontSize:24,marginBottom:12,boxShadow:"none"}}>◈</div>
+          <div style={{display:"inline-flex",marginBottom:12}}><Logo size={54}/></div>
           <h1 style={{color:C.text,fontSize:24,fontWeight:700,margin:"0 0 3px",letterSpacing:"-0.5px"}}>EcoScope</h1>
           <p style={{color:C.dim,fontSize:10,margin:0,fontFamily:C.mono,letterSpacing:"0.08em"}}>GLOBAL ECONOMIC INTELLIGENCE PLATFORM</p>
         </div>
 
-        {u.trim()&&mode!=="forgot"&&(
+        {u.trim()&&mode!=="forgot"&&mode!=="org"&&(
           <div style={{display:"flex",justifyContent:"center",marginBottom:12}}>
             <div style={{width:38,height:38,borderRadius:"50%",background:avatarColor,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,color:"#0b0e14",boxShadow:`0 0 0 3px ${C.surface},0 0 0 5px ${avatarColor}55`}}>{initials}</div>
           </div>
         )}
 
-        {mode!=="forgot"&&(<div style={{display:"flex",gap:0,borderBottom:`1px solid ${C.border}`,marginBottom:20}}><Tab id="login" label="Sign In"/><Tab id="register" label="Create Account"/></div>)}
+        {mode!=="forgot"&&(<div style={{display:"flex",gap:0,borderBottom:`1px solid ${C.border}`,marginBottom:20}}><Tab id="login" label="Sign In"/><Tab id="register" label="Create Account"/><Tab id="org" label="Organisation"/></div>)}
 
         {ok&&<div style={{background:`${C.teal}15`,border:`1px solid ${C.teal}44`,borderRadius:6,padding:"10px 13px",marginBottom:14,color:C.teal,fontSize:11,fontFamily:C.mono}}>{ok}</div>}
         {notice&&!ok&&<div role="status" style={{background:`${C.orange}15`,border:`1px solid ${C.orange}44`,borderRadius:6,padding:"10px 13px",marginBottom:14,color:C.orange,fontSize:11,fontFamily:C.mono}}>{notice}</div>}
 
         <form onSubmit={go}>
-          {mode==="forgot"?(
+          {mode==="org"?(
+            <>
+              <div style={{background:`${C.purple}12`,border:`1px solid ${C.purple}44`,borderRadius:6,padding:"10px 12px",marginBottom:14,color:C.mid,fontSize:11,lineHeight:1.6}}>
+                <b style={{color:C.text}}>Organisation account.</b> For universities, ministries, central banks, research institutes and firms. Your organisation gets its own workspace, invites team members by email and decides what each can use. The EcoScope team approves new organisations; you can sign in and complete the profile meanwhile. Everyone signs in on the normal Sign In tab.
+              </div>
+              {[["Organisation name",orgName,setOrgName,"text","organization","e.g. University of Ghana, Department of Economics"],["Organisation email",email,setEmail,"email","email","e.g. research@ug.edu.gh"]].map(([l,v,f,t,ac,ph])=>(
+                <div key={l} style={{marginBottom:12}}>
+                  <div style={{color:C.mid,fontSize:10,fontFamily:C.mono,letterSpacing:"0.08em",textTransform:"uppercase",marginBottom:7}}>{l}</div>
+                  <input type={t} autoComplete={ac} value={v} onChange={e=>f(e.target.value)} placeholder={ph} style={{...inp,border:`1px solid ${v?C.purple:C.border}`,fontSize:13,padding:"12px 14px"}}/>
+                </div>))}
+              <div style={{marginBottom:8}}>
+                <div style={{color:C.mid,fontSize:10,fontFamily:C.mono,letterSpacing:"0.08em",textTransform:"uppercase",marginBottom:7}}>Password</div>
+                <input type="password" autoComplete="new-password" value={p} onChange={e=>setP(e.target.value)} placeholder="Min 8 chars, uppercase, number, symbol" style={{...inp,fontSize:13,padding:"12px 14px"}}/>
+                <PwStrength pw={p}/>
+              </div>
+              <div style={{marginBottom:8}}>
+                <div style={{color:C.mid,fontSize:10,fontFamily:C.mono,letterSpacing:"0.08em",textTransform:"uppercase",marginBottom:7}}>Confirm Password</div>
+                <input type="password" autoComplete="new-password" value={p2} onChange={e=>setP2(e.target.value)} placeholder="Repeat password" style={{...inp,border:`1px solid ${p2?(p===p2?C.teal:C.red):C.border}`,fontSize:13,padding:"12px 14px"}}/>
+              </div>
+            </>
+          ):mode==="forgot"?(
             <><div style={{color:C.mid,fontSize:11,fontFamily:C.mono,marginBottom:16,lineHeight:1.6}}>Enter the email (or username) of your account. We will email you a link to choose a new password.</div>
             <div style={{marginBottom:16}}><div style={{color:C.mid,fontSize:10,fontFamily:C.mono,letterSpacing:"0.08em",textTransform:"uppercase",marginBottom:7}}>Email Address</div><input type="text" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com or username" style={{...inp,border:`1px solid ${email?C.gold:C.border}`,fontSize:13,padding:"12px 14px"}}/></div></>
           ):(
             <>
               <div style={{marginBottom:12}}>
-                <div style={{color:C.mid,fontSize:10,fontFamily:C.mono,letterSpacing:"0.08em",textTransform:"uppercase",marginBottom:7}}>Username</div>
-                <input type="text" value={u} onChange={e=>setU(e.target.value)} placeholder="Enter your username" style={{...inp,border:`1px solid ${u&&!unErrs.length?C.teal:u&&unErrs.length?C.red:C.border}`,fontSize:13,padding:"12px 14px"}}/>
+                <div style={{color:C.mid,fontSize:10,fontFamily:C.mono,letterSpacing:"0.08em",textTransform:"uppercase",marginBottom:7}}>{mode==="login"?"Username or email":"Username"}</div>
+                <input type="text" value={u} onChange={e=>setU(e.target.value)} placeholder={mode==="login"?"Username, or your organisation email":"Enter your username"} style={{...inp,border:`1px solid ${u&&!unErrs.length?C.teal:u&&unErrs.length?C.red:C.border}`,fontSize:13,padding:"12px 14px"}}/>
                 {mode==="register"&&u&&unErrs.map((e,i)=><div key={i} style={{color:C.red,fontSize:10,fontFamily:C.mono,marginTop:4}}>✗ {e}</div>)}
                 {mode==="register"&&u&&!unErrs.length&&<div style={{color:C.teal,fontSize:10,fontFamily:C.mono,marginTop:4}}>✓ Username available</div>}
               </div>
@@ -289,7 +319,7 @@ function Login({onLogin, notice=""}){
           )}
           {err&&<div style={{background:`${C.red}12`,border:`1px solid ${C.red}44`,borderRadius:6,padding:"9px 12px",marginBottom:12,color:C.red,fontSize:11,fontFamily:C.mono}}>{err}</div>}
           <button type="submit" disabled={loading} style={{...btn(),width:"100%",padding:"13px",fontSize:13,opacity:loading?.6:1,marginTop:4}}>
-            {loading?"PROCESSING…":mode==="login"?"SIGN IN →":mode==="register"?"CREATE ACCOUNT →":"SEND RESET LINK →"}
+            {loading?"PROCESSING…":mode==="login"?"SIGN IN →":mode==="register"?"CREATE ACCOUNT →":mode==="org"?"SIGN UP THE ORGANISATION →":"SEND RESET LINK →"}
           </button>
         </form>
         {mode==="forgot"&&<button onClick={()=>{setMode("login");setOk("");setErr("");}} style={{background:"none",border:"none",color:C.mid,fontSize:11,fontFamily:C.mono,cursor:"pointer",width:"100%",textAlign:"center",marginTop:14}}>← Back to Sign In</button>}
@@ -313,16 +343,16 @@ function UpgradeModal({feature,requiredPlan="pro",onClose,onUpgrade}){
       <div onClick={e=>e.stopPropagation()} style={{background:C.surface,border:`2px solid ${pl.color}55`,borderRadius:6,padding:"40px 44px",width:430,textAlign:"center",boxShadow:`0 32px 80px rgba(0,0,0,.7),0 0 0 1px ${pl.color}22`}}>
         <div style={{fontSize:40,marginBottom:14}}><Ico n="lock"/></div>
         <div style={{background:`${pl.color}18`,border:`1px solid ${pl.color}44`,borderRadius:6,padding:"4px 14px",display:"inline-block",marginBottom:14}}>
-          <span style={{color:ink(pl.color),fontSize:11,fontFamily:C.mono,fontWeight:700,letterSpacing:"0.12em"}}>{pl.badge} PLAN REQUIRED</span>
+          <span style={{color:ink(pl.color),fontSize:11,fontFamily:C.mono,fontWeight:700,letterSpacing:"0.12em"}}>{pl.badge} PLAN</span>
         </div>
         <h2 style={{color:C.text,fontSize:18,fontWeight:700,margin:"0 0 10px",lineHeight:1.3}}>{feature}</h2>
         <p style={{color:C.mid,fontSize:12,fontFamily:C.mono,marginBottom:24,lineHeight:1.7}}>
-          This feature requires the <strong style={{color:ink(pl.color)}}>{pl.name} plan</strong> ({pl.priceLabel}).<br/>
-          Upgrade to unlock AI Insights, all 10 data sources, Excel & PDF exports, and country comparison.
+          This feature is part of the <strong style={{color:ink(pl.color)}}>{pl.name} plan</strong>.
         </p>
+        <ul style={{textAlign:"left",color:C.mid,fontSize:12,lineHeight:1.6,margin:"-12px 0 22px",paddingLeft:18}}>{(pl.features||[]).slice(0,6).map(f=><li key={f}>{f}</li>)}</ul>
         <div style={{display:"flex",gap:10,justifyContent:"center"}}>
           <button onClick={onClose} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:6,padding:"11px 22px",color:C.mid,fontSize:12,cursor:"pointer",fontFamily:C.font}}>Maybe later</button>
-          <button onClick={onUpgrade} style={{background:`${pl.color}`,border:"none",borderRadius:6,padding:"11px 26px",color:C.onGold,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:C.font}}>Upgrade to {pl.name} →</button>
+          <button onClick={onUpgrade} style={{background:`${pl.color}`,border:"none",borderRadius:6,padding:"11px 26px",color:C.onGold,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:C.font}}>Request {pl.name} →</button>
         </div>
       </div>
     </div>

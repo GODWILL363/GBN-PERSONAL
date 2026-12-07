@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { AdminPanel } from "./admin/AdminPanel";
+import { Logo } from "./ui/Logo";
 import { US } from "./core/store";
-import { C } from "./core/theme";
+import { C, isOrgAccount, vh } from "./core/theme";
 import { Dashboard } from "./dashboard/Dashboard";
 import { AcceptInvite, Login, ResetPassword } from "./ui/login";
+const OrgApp = React.lazy(() => import("./org/OrgApp").then(m => ({ default: m.OrgApp })));
+const deputyWs=()=>{ try { return sessionStorage.getItem("eco_deputy_ws")==="1"; } catch(e){ return false; } }; // a deputy chose "Open my workspace"
 
 // ══════════════════════════════════════════════
 // ROOT
@@ -14,7 +17,7 @@ class ErrBoundary extends React.Component {
   static getDerivedStateFromError(e){return{err:e};}
   render(){
     if(this.state.err) return(
-      <div style={{background:C.bg,minHeight:"100vh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"monospace",color:C.text,gap:16,padding:20}}>
+      <div style={{background:C.bg,minHeight:vh(100),display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"monospace",color:C.text,gap:16,padding:20}}>
         <div style={{fontSize:32}}>⚠︎</div>
         <div style={{color:C.gold,fontSize:16,fontWeight:700}}>EcoScope encountered an error</div>
         <div style={{color:C.mid,fontSize:12,maxWidth:500,textAlign:"center"}}>{this.state.err.message}</div>
@@ -51,14 +54,16 @@ export default function App() {
     setBooting(false);
   },[]);
 
+  useEffect(()=>{ if(!user||user.account_type) return; let alive=true; US.me().then(me=>{ if(alive&&me&&me.account_type&&me.account_type!=="individual") setUser(u=>u?{...u,account_type:me.account_type,org:me.org,org_access:me.org_access}:u); }); return ()=>{alive=false;}; },[user]);
   if(booting) return(
-    <div style={{background:C.bg,minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center"}}>
-      <div style={{color:C.gold,fontFamily:"monospace",fontSize:14}}>◈ Loading EcoScope…</div>
+    <div style={{background:C.bg,minHeight:vh(100),display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <div style={{display:"flex",alignItems:"center",gap:10,color:C.dim,fontFamily:"monospace",fontSize:14}}><Logo size={28}/>Loading EcoScope…</div>
     </div>
   );
-  if(!user && reset) return <ResetPassword token={reset} onCancel={clearReset} onLogin={u=>{const nu={...u,role:u.role||"user"};localStorage.setItem(US.SESS,JSON.stringify({username:nu.username,role:nu.role,plan:nu.plan,token:nu.token,at:new Date().toISOString()}));clearReset();setUser(nu);}}/>;
-  if(!user && invite) return <AcceptInvite token={invite} onCancel={clearInvite} onLogin={u=>{const nu={...u,role:u.role||"user"};localStorage.setItem(US.SESS,JSON.stringify({username:nu.username,role:nu.role,plan:nu.plan,token:nu.token,at:new Date().toISOString()}));clearInvite();setUser(nu);}}/>;
+  if(!user && reset) return <ResetPassword token={reset} onCancel={clearReset} onLogin={u=>{const nu={...u,role:u.role||"user"};localStorage.setItem(US.SESS,JSON.stringify({username:nu.username,role:nu.role,plan:nu.plan,account_type:nu.account_type,token:nu.token,at:new Date().toISOString()}));clearReset();setUser(nu);}}/>;
+  if(!user && invite) return <AcceptInvite token={invite} onCancel={clearInvite} onLogin={u=>{const nu={...u,role:u.role||"user"};localStorage.setItem(US.SESS,JSON.stringify({username:nu.username,role:nu.role,plan:nu.plan,account_type:nu.account_type,token:nu.token,at:new Date().toISOString()}));clearInvite();setUser(nu);}}/>;
   if(!user) return <Login notice={expired? "Your session has ended. Please sign in again." : ""} onLogin={u=>{const nu={...u,role:u.role||(u.username==="admin"?"admin":"user")};localStorage.setItem(US.SESS,JSON.stringify(nu));setExpired(false);setUser(nu);}}/>;
-  if(user.role==="admin"||user.username==="admin") return <AdminPanel user={user} onLogout={()=>{US.logout(user.username);setUser(null);}}/>;
+  if(isOrgAccount(user)) return <ErrBoundary><React.Suspense fallback={<div style={{background:C.bg,minHeight:vh(100)}}/>}><OrgApp user={user} onLogout={()=>{US.logout(user.username);setUser(null);}}/></React.Suspense></ErrBoundary>;
+  if(user.role==="admin"||(user.role==="deputy"&&!deputyWs())||user.username==="admin") return <AdminPanel user={user} onLogout={()=>{US.logout(user.username);setUser(null);}}/>;
   return <ErrBoundary><Dashboard user={user} onLogout={()=>{US.logout(user.username);setUser(null);}}/></ErrBoundary>;
 }

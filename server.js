@@ -27,7 +27,7 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
@@ -40,10 +40,12 @@ const MAIL = require("./mailer")();
 const AUTH = require("./auth_projects")(app, { sbFetch, mail: MAIL });
 require("./library_routes")(app, { sbFetch }); // Data Vault: admin-published datasets for chosen plans and users
 require("./snapshot_routes")(app, { sbFetch });     // My snapshots: saved chart pictures (see snapshot_routes.js)
+const DEPUTY = require("./deputy_routes")(app, { sbFetch, auth: AUTH, logActivity, port: PORT }); AUTH.setDeputyGate(DEPUTY.gate); // deputy admins and the approval queue
+const ORG = require("./org_routes")(app, { sbFetch, logActivity, auth: AUTH });  // Premium organisation console (see org_routes.js)
 require("./news_routes")(app, { sbFetch });         // What's new: update and upgrade notices under the bell (see news_routes.js)
 // AI runs only on the server's key: never store personal Anthropic keys in user settings
 app.use("/api/users", (req, res, next) => { if (req.method === "PATCH" && req.body && req.body.settings && typeof req.body.settings === "object") delete req.body.settings.anthropicKey; next(); });
-// The IESGI platform (open data, public API, citations, partners) is a separate app on the same database: set IESGI_URL to link to it.
+// The IESGDI platform (open data, public API, citations, partners) is a separate app on the same database: set IESGI_URL to link to it.
 
 // ── Supabase helper ──────────────────────────────────────────────────────────
 function sbFetch(method, table, body, query = "") {
@@ -169,10 +171,12 @@ app.post("/api/users/invite", async (req, res) => {
 // Set plan
 app.post("/api/users/:username/plan", async (req, res) => {
   const { username } = req.params;
-  const { plan, plan_status = "active" } = req.body;
+  const plan = req.body?.plan === "enterprise" ? "premium" : req.body?.plan; const plan_status = req.body?.plan_status || "active";
+  if (!["free", "pro", "premium"].includes(plan)) return res.status(400).json({ error: "Unknown plan. Use free, pro or premium." });
+  if (!["active", "suspended", "invited"].includes(plan_status)) return res.status(400).json({ error: "Unknown account status." });
   try {
     await sbFetch("PATCH", "ecoscope_users", { plan, plan_status }, `?username=eq.${encodeURIComponent(username)}`);
-    await logActivity("admin", "Plan Changed", `${username} → ${plan} (${plan_status})`);
+    await logActivity(req.auth ? req.auth.username : "admin", "Plan Changed", `${username} → ${plan} (${plan_status})`);
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -233,7 +237,8 @@ app.patch("/api/requests/:id", async (req, res) => {
     const r = reqs[0];
     await sbFetch("PATCH", "ecoscope_requests", { status, admin_note: adminNote, resolved_at: new Date().toISOString() }, `?id=eq.${id}`);
     if (status === "approved") {
-      await sbFetch("PATCH", "ecoscope_users", { plan: r.requested_plan, plan_status: "active" }, `?username=eq.${encodeURIComponent(r.username)}`);
+      const want = r.requested_plan === "enterprise" ? "premium" : r.requested_plan; if (!["free", "pro", "premium"].includes(want)) return res.status(400).json({ error: "The request names an unknown plan." });
+      await sbFetch("PATCH", "ecoscope_users", { plan: want, plan_status: "active" }, `?username=eq.${encodeURIComponent(r.username)}`);
     }
     await logActivity("admin", `Request ${status}`, `${r.username}: ${r.current_plan}→${r.requested_plan}`);
     res.json({ ok: true });
@@ -243,6 +248,9 @@ app.patch("/api/requests/:id", async (req, res) => {
 // ════════════════════════════════════════════════════════════════════════════
 // AI INSIGHT PROXY
 // ════════════════════════════════════════════════════════════════════════════
+app.post("/api/insight", (req, res, next) => { // an organisation can switch AI analysis off for a member
+  if (req.auth && req.auth.account === "org_member" && req.auth.org_access && req.auth.org_access.ai === false) return res.status(403).json({ error: "Your organisation has not given you access to AI analysis. Ask an organisation admin." });
+  next(); });
 app.post("/api/insight", (req, res) => {
   const apiKey = ANTHROPIC_KEY;
   if (!apiKey) return res.status(500).json({ error: { message: "ANTHROPIC_KEY not configured." } });
@@ -280,6 +288,18 @@ const PROXY_ALLOWED_HOSTS = new Set([
   "ghoapi.azureedge.net",
   "query1.finance.yahoo.com",
   "query2.finance.yahoo.com",
+  // open-data sources added in update 8
+  "api.dhsprogram.com",
+  "sdmx.data.unicef.org",
+  "api.uis.unesco.org",
+  "sdmx.ilo.org",
+  "api.unhcr.org",
+  "ourworldindata.org",
+  "clinicaltrials.gov",
+  "api.fda.gov",
+  "power.larc.nasa.gov",
+  "unstats.un.org",
+  "comtradeapi.un.org",
 ]);
 
 function proxyGet(target, res, redirectsLeft, attempt) {
@@ -296,7 +316,7 @@ function proxyGet(target, res, redirectsLeft, attempt) {
     method: "GET",
     headers: {
       "User-Agent": "Mozilla/5.0 (compatible; EcoScope/2.0)",
-      "Accept": "application/json",
+      "Accept": "application/json, text/csv;q=0.9, */*;q=0.8",
       "Connection": "close",
     },
     // Prefer IPv4 — some data-center IPv6 routes to World Bank hang
@@ -314,7 +334,7 @@ function proxyGet(target, res, redirectsLeft, attempt) {
     upstreamRes.on("end", () => {
       if (settled) return;
       settled = true;
-      res.setHeader("Content-Type", "application/json");
+      res.setHeader("Content-Type", /csv/i.test(upstreamRes.headers["content-type"] || "") ? "text/csv; charset=utf-8" : "application/json");
       res.status(status).send(data);
     });
   });

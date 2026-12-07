@@ -449,6 +449,47 @@ const MACRO_SOURCES = [
       {code:"BTC-USD",name:"Bitcoin (USD)",cat:"Crypto",fmt:"currency",api:"yahoo"},
       {code:"ETH-USD",name:"Ethereum (USD)",cat:"Crypto",fmt:"currency",api:"yahoo"},
     ]
+  },
+  {
+    id:"comtrade", name:"UN Comtrade — Goods Trade", short:"COMTRADE", region:"Global", color:"#1565C0",
+    desc:"Official merchandise trade reported to the UN: total exports and imports, the trade balance, and trade with China, the United States and India. Live from the UN Comtrade free API.",
+    url:"https://comtradeplus.un.org", keyRequired:false,
+    note:"Annual totals in current US dollars. The free API returns one year per request, so long ranges load more slowly.",
+    vars:[
+      {code:"X|0",name:"Merchandise Exports to the World (USD)",cat:"Totals",fmt:"currency",api:"comtrade"},
+      {code:"M|0",name:"Merchandise Imports from the World (USD)",cat:"Totals",fmt:"currency",api:"comtrade"},
+      {code:"B|0",name:"Merchandise Trade Balance (USD)",cat:"Totals",fmt:"currency",api:"comtrade"},
+      {code:"X|156",name:"Exports to China (USD)",cat:"Bilateral",fmt:"currency",api:"comtrade"},
+      {code:"M|156",name:"Imports from China (USD)",cat:"Bilateral",fmt:"currency",api:"comtrade"},
+      {code:"X|842",name:"Exports to the United States (USD)",cat:"Bilateral",fmt:"currency",api:"comtrade"},
+      {code:"M|842",name:"Imports from the United States (USD)",cat:"Bilateral",fmt:"currency",api:"comtrade"},
+      {code:"X|699",name:"Exports to India (USD)",cat:"Bilateral",fmt:"currency",api:"comtrade"},
+      {code:"M|699",name:"Imports from India (USD)",cat:"Bilateral",fmt:"currency",api:"comtrade"},
+    ]
+  },
+  {
+    id:"sdgapi", name:"UN SDG Global Database (live)", short:"SDG-DB", region:"Global", color:"#C62828",
+    desc:"Official SDG indicator series from the UN Statistics Division, fetched live: poverty, nutrition, health, education, energy, connectivity and gender.",
+    url:"https://unstats.un.org/sdgs/dataportal", keyRequired:false,
+    note:"National totals (all ages, both sexes, all areas) are shown where the series has breakdowns.",
+    vars:[
+      {code:"SI_POV_DAY1",name:"Population Below International Poverty Line (%)",cat:"Goal 1 Poverty",fmt:"pct",api:"sdgapi"},
+      {code:"SI_POV_NAHC",name:"Population Below National Poverty Line (%)",cat:"Goal 1 Poverty",fmt:"pct",api:"sdgapi"},
+      {code:"SN_ITK_DEFC",name:"Prevalence of Undernourishment (%)",cat:"Goal 2 Hunger",fmt:"pct",api:"sdgapi"},
+      {code:"SH_STA_STNT",name:"Stunting, Children Under 5 (%)",cat:"Goal 2 Hunger",fmt:"pct",api:"sdgapi"},
+      {code:"SH_STA_MORT",name:"Maternal Mortality Ratio (per 100,000 live births)",cat:"Goal 3 Health",fmt:"num",api:"sdgapi"},
+      {code:"SH_DYN_MORT",name:"Under-5 Mortality Rate (per 1,000 live births)",cat:"Goal 3 Health",fmt:"num",api:"sdgapi"},
+      {code:"SH_HIV_INCD",name:"New HIV Infections (per 1,000 uninfected)",cat:"Goal 3 Health",fmt:"num",api:"sdgapi"},
+      {code:"SH_TBS_INCD",name:"Tuberculosis Incidence (per 100,000)",cat:"Goal 3 Health",fmt:"num",api:"sdgapi"},
+      {code:"SE_TOT_CPLR",name:"Completion Rate (%)",cat:"Goal 4 Education",fmt:"pct",api:"sdgapi"},
+      {code:"SG_GEN_PARL",name:"Seats Held by Women in Parliament (%)",cat:"Goal 5 Gender",fmt:"pct",api:"sdgapi"},
+      {code:"SH_H2O_SAFE",name:"Safely Managed Drinking Water (% population)",cat:"Goal 6 Water",fmt:"pct",api:"sdgapi"},
+      {code:"EG_ELC_ACCS",name:"Access to Electricity (% population)",cat:"Goal 7 Energy",fmt:"pct",api:"sdgapi"},
+      {code:"EG_FEC_RNEW",name:"Renewable Share of Final Energy Use (%)",cat:"Goal 7 Energy",fmt:"pct",api:"sdgapi"},
+      {code:"SL_TLF_UEM",name:"Unemployment Rate (%)",cat:"Goal 8 Work",fmt:"pct",api:"sdgapi"},
+      {code:"GB_XPD_RSDV",name:"Research & Development Spending (% GDP)",cat:"Goal 9 Innovation",fmt:"pct",api:"sdgapi"},
+      {code:"IT_USE_ii99",name:"Individuals Using the Internet (%)",cat:"Goal 17 Partnerships",fmt:"pct",api:"sdgapi"},
+    ]
   }
 ];
 // ══════════════════════════════════════════════
@@ -633,6 +674,162 @@ const MICRO_SOURCES = [
       {code:"IC.TAX.TOTL.CP.ZS",name:"Total Tax Rate (% of commercial profit)",cat:"Business Climate",fmt:"pct",api:"worldbank"},
       {code:"BX.TRF.PWKR.CD.DT",name:"Personal Remittances Received (USD)",cat:"Remittances",fmt:"currency",api:"worldbank"},
       {code:"BX.TRF.PWKR.DT.GD.ZS",name:"Remittances Received (% of GDP)",cat:"Remittances",fmt:"pct",api:"worldbank"},
+    ]
+  },
+  {
+    id:"dhs", name:"DHS Program — Demographic & Health Surveys", short:"DHS", region:"Africa & developing", color:"#00897B",
+    desc:"Household survey estimates from the USAID DHS Program: fertility, family planning, child mortality, maternal care, nutrition, malaria, HIV and literacy. Survey years only.",
+    url:"https://dhsprogram.com/data/", keyRequired:false,
+    note:"Values exist only for years with a DHS survey (for Ghana: 1988, 1993, 1998, 2003, 2008, 2014, 2022). High-income countries are not covered.",
+    vars:[
+      {code:"FE_FRTR_W_TFR",name:"Total Fertility Rate (births per woman)",cat:"Fertility",fmt:"num",api:"dhs"},
+      {code:"FE_AAFB_W_M2B",name:"Median Age at First Birth, Women 25–49",cat:"Fertility",fmt:"num",api:"dhs"},
+      {code:"FP_CUSM_W_MOD",name:"Modern Contraceptive Use, Married Women (%)",cat:"Family Planning",fmt:"pct",api:"dhs"},
+      {code:"CM_ECMR_C_NNR",name:"Neonatal Mortality (per 1,000 births)",cat:"Child Mortality",fmt:"num",api:"dhs"},
+      {code:"CM_ECMR_C_IMR",name:"Infant Mortality (per 1,000 births)",cat:"Child Mortality",fmt:"num",api:"dhs"},
+      {code:"CM_ECMR_C_U5M",name:"Under-5 Mortality (per 1,000 births)",cat:"Child Mortality",fmt:"num",api:"dhs"},
+      {code:"RH_ANCP_W_SKP",name:"Antenatal Care from a Skilled Provider (%)",cat:"Maternal Care",fmt:"pct",api:"dhs"},
+      {code:"RH_DELP_C_DHF",name:"Births in a Health Facility (%)",cat:"Maternal Care",fmt:"pct",api:"dhs"},
+      {code:"RH_DELA_C_SKP",name:"Births Assisted by a Skilled Provider (%)",cat:"Maternal Care",fmt:"pct",api:"dhs"},
+      {code:"CH_VACC_C_BAS",name:"Children with All Basic Vaccinations (%)",cat:"Child Health",fmt:"pct",api:"dhs"},
+      {code:"CN_NUTS_C_HA2",name:"Stunted Children Under 5 (%)",cat:"Nutrition",fmt:"pct",api:"dhs"},
+      {code:"CN_NUTS_C_WH2",name:"Wasted Children Under 5 (%)",cat:"Nutrition",fmt:"pct",api:"dhs"},
+      {code:"CN_NUTS_C_WA2",name:"Underweight Children Under 5 (%)",cat:"Nutrition",fmt:"pct",api:"dhs"},
+      {code:"CN_ANMC_C_ANY",name:"Children 6–59 Months with Anaemia (%)",cat:"Nutrition",fmt:"pct",api:"dhs"},
+      {code:"AN_ANEM_W_ANY",name:"Women 15–49 with Anaemia (%)",cat:"Nutrition",fmt:"pct",api:"dhs"},
+      {code:"ML_NETP_H_ITN",name:"Households with an Insecticide-Treated Net (%)",cat:"Malaria",fmt:"pct",api:"dhs"},
+      {code:"HA_HIVP_B_HIV",name:"HIV Prevalence, Adults 15–49 (%)",cat:"HIV",fmt:"pct",api:"dhs"},
+      {code:"ED_LITR_W_LIT",name:"Literate Women 15–49 (%)",cat:"Education",fmt:"pct",api:"dhs"},
+      {code:"WS_SRCE_H_IMP",name:"Households with an Improved Water Source (%)",cat:"Water",fmt:"pct",api:"dhs"},
+    ]
+  },
+  {
+    id:"unicefdw", name:"UNICEF Data Warehouse (live)", short:"UNICEF-DW", region:"Global", color:"#0288D1",
+    desc:"Child and maternal indicators straight from the UNICEF Data Warehouse API: mortality, immunisation, nutrition, breastfeeding, water and sanitation, HIV.",
+    url:"https://data.unicef.org/dv_index/", keyRequired:false,
+    vars:[
+      {code:"CME_MRY0T4",name:"Under-5 Mortality Rate (per 1,000 live births)",cat:"Child Mortality",fmt:"num",api:"unicefdw"},
+      {code:"CME_MRM0",name:"Neonatal Mortality Rate (per 1,000 live births)",cat:"Child Mortality",fmt:"num",api:"unicefdw"},
+      {code:"IM_DTP3",name:"DTP3 Immunisation Coverage (%)",cat:"Immunisation",fmt:"pct",api:"unicefdw"},
+      {code:"IM_MCV1",name:"Measles (MCV1) Immunisation Coverage (%)",cat:"Immunisation",fmt:"pct",api:"unicefdw"},
+      {code:"MNCH_SAB",name:"Skilled Birth Attendance (%)",cat:"Maternal Health",fmt:"pct",api:"unicefdw"},
+      {code:"NT_ANT_HAZ_NE2_MOD",name:"Stunting, Children Under 5 (modelled, %)",cat:"Nutrition",fmt:"pct",api:"unicefdw"},
+      {code:"NT_BF_EXBF",name:"Exclusive Breastfeeding, Under 6 Months (%)",cat:"Nutrition",fmt:"pct",api:"unicefdw"},
+      {code:"WS_PPL_W-B",name:"Population with Basic Drinking Water (%)",cat:"Water & Sanitation",fmt:"pct",api:"unicefdw"},
+      {code:"WS_PPL_S-B",name:"Population with Basic Sanitation (%)",cat:"Water & Sanitation",fmt:"pct",api:"unicefdw"},
+      {code:"HVA_EPI_INF_RT",name:"New HIV Infections (per 1,000 uninfected)",cat:"HIV",fmt:"num",api:"unicefdw"},
+    ]
+  },
+  {
+    id:"uisapi", name:"UNESCO UIS Data API (live)", short:"UIS-API", region:"Global", color:"#EF6C00",
+    desc:"Education statistics from the UNESCO Institute for Statistics: completion, out-of-school, enrolment, literacy, teachers and public spending.",
+    url:"https://databrowser.uis.unesco.org", keyRequired:false,
+    vars:[
+      {code:"CR.1",name:"Completion Rate, Primary (%)",cat:"Completion",fmt:"pct",api:"uisapi"},
+      {code:"CR.2",name:"Completion Rate, Lower Secondary (%)",cat:"Completion",fmt:"pct",api:"uisapi"},
+      {code:"CR.3",name:"Completion Rate, Upper Secondary (%)",cat:"Completion",fmt:"pct",api:"uisapi"},
+      {code:"ROFST.1.CP",name:"Out-of-School Rate, Primary Age (%)",cat:"Access",fmt:"pct",api:"uisapi"},
+      {code:"GER.1",name:"Gross Enrolment Ratio, Primary (%)",cat:"Enrolment",fmt:"pct",api:"uisapi"},
+      {code:"GER.5T8",name:"Gross Enrolment Ratio, Tertiary (%)",cat:"Enrolment",fmt:"pct",api:"uisapi"},
+      {code:"LR.AG15T99",name:"Adult Literacy Rate, 15+ (%)",cat:"Literacy",fmt:"pct",api:"uisapi"},
+      {code:"PTRHC.1",name:"Pupil–Teacher Ratio, Primary",cat:"Teachers",fmt:"num",api:"uisapi"},
+      {code:"XGDP.FSGOV",name:"Government Education Spending (% GDP)",cat:"Finance",fmt:"pct",api:"uisapi"},
+    ]
+  },
+  {
+    id:"ilostat", name:"ILOSTAT (live)", short:"ILOSTAT", region:"Global", color:"#00838F",
+    desc:"Labour market data straight from the ILO: unemployment (modelled and national), youth unemployment, labour force participation, employment-to-population and NEET rates.",
+    url:"https://ilostat.ilo.org/data/", keyRequired:false,
+    note:"ILO modelled estimates include projections up to two years ahead.",
+    vars:[
+      {code:"DF_UNE_2EAP_SEX_AGE_RT|AGE_YTHADULT_YGE15",name:"Unemployment Rate, 15+ (ILO modelled, %)",cat:"Unemployment",fmt:"pct",api:"ilostat"},
+      {code:"DF_UNE_2EAP_SEX_AGE_RT|AGE_YTHADULT_Y15-24",name:"Youth Unemployment Rate, 15–24 (ILO modelled, %)",cat:"Unemployment",fmt:"pct",api:"ilostat"},
+      {code:"DF_UNE_DEAP_SEX_AGE_RT|AGE_YTHADULT_YGE15",name:"Unemployment Rate, 15+ (national surveys, %)",cat:"Unemployment",fmt:"pct",api:"ilostat"},
+      {code:"DF_EAP_2WAP_SEX_AGE_RT|AGE_YTHADULT_YGE15",name:"Labour Force Participation Rate, 15+ (%)",cat:"Participation",fmt:"pct",api:"ilostat"},
+      {code:"DF_EMP_2WAP_SEX_AGE_RT|AGE_YTHADULT_YGE15",name:"Employment-to-Population Ratio, 15+ (%)",cat:"Employment",fmt:"pct",api:"ilostat"},
+      {code:"DF_EIP_2EET_SEX_RT",name:"Youth Not in Employment, Education or Training (%)",cat:"Youth",fmt:"pct",api:"ilostat"},
+    ]
+  },
+  {
+    id:"unhcr", name:"UNHCR — Refugee Data Finder", short:"UNHCR", region:"Global", color:"#0072BC",
+    desc:"Forcibly displaced and stateless people: refugees and asylum-seekers hosted in the country, and refugees from the country living abroad.",
+    url:"https://www.unhcr.org/refugee-statistics/", keyRequired:false,
+    vars:[
+      {code:"coa:refugees",name:"Refugees Hosted",cat:"Hosted in Country",fmt:"num",api:"unhcr"},
+      {code:"coa:asylum_seekers",name:"Asylum-Seekers Hosted",cat:"Hosted in Country",fmt:"num",api:"unhcr"},
+      {code:"coa:returned_refugees",name:"Returned Refugees",cat:"Hosted in Country",fmt:"num",api:"unhcr"},
+      {code:"coa:idps",name:"Internally Displaced People",cat:"Hosted in Country",fmt:"num",api:"unhcr"},
+      {code:"coa:stateless",name:"Stateless Persons",cat:"Hosted in Country",fmt:"num",api:"unhcr"},
+      {code:"coo:refugees",name:"Refugees from the Country, Living Abroad",cat:"Originating",fmt:"num",api:"unhcr"},
+      {code:"coo:asylum_seekers",name:"Asylum-Seekers from the Country",cat:"Originating",fmt:"num",api:"unhcr"},
+    ]
+  },
+  {
+    id:"owid", name:"Our World in Data", short:"OWID", region:"Global", color:"#002147",
+    desc:"Long-run series compiled by Our World in Data from UN, FAO, IHME, Global Carbon Project and others: health, food, energy, emissions and living standards.",
+    url:"https://ourworldindata.org", keyRequired:false,
+    note:"Each series keeps its original source; see the chart page on ourworldindata.org for notes.",
+    vars:[
+      {code:"life-expectancy",name:"Life Expectancy (years)",cat:"Health",fmt:"num",api:"owid"},
+      {code:"child-mortality",name:"Child Mortality Rate (%)",cat:"Health",fmt:"pct",api:"owid"},
+      {code:"maternal-mortality",name:"Maternal Mortality Ratio (per 100,000)",cat:"Health",fmt:"num",api:"owid"},
+      {code:"children-born-per-woman",name:"Fertility Rate (children per woman)",cat:"Population",fmt:"num",api:"owid"},
+      {code:"prevalence-of-undernourishment",name:"Prevalence of Undernourishment (%)",cat:"Food & Agriculture",fmt:"pct",api:"owid"},
+      {code:"daily-per-capita-caloric-supply",name:"Daily Calorie Supply per Person (kcal)",cat:"Food & Agriculture",fmt:"num",api:"owid"},
+      {code:"cereal-yield",name:"Cereal Yield (tonnes per hectare)",cat:"Food & Agriculture",fmt:"num",api:"owid"},
+      {code:"share-of-the-population-with-access-to-electricity",name:"Access to Electricity (%)",cat:"Energy & Climate",fmt:"pct",api:"owid"},
+      {code:"co-emissions-per-capita",name:"CO₂ Emissions per Person (tonnes)",cat:"Energy & Climate",fmt:"num",api:"owid"},
+      {code:"share-of-individuals-using-the-internet",name:"Internet Users (% population)",cat:"Technology",fmt:"pct",api:"owid"},
+      {code:"human-development-index",name:"Human Development Index",cat:"Living Standards",fmt:"num",api:"owid"},
+      {code:"share-of-population-in-extreme-poverty",name:"Population in Extreme Poverty (%)",cat:"Living Standards",fmt:"pct",api:"owid"},
+    ]
+  },
+  {
+    id:"ctgov", name:"ClinicalTrials.gov — Trials Registry", short:"CT.gov", region:"Global", color:"#5E35B1",
+    desc:"Number of clinical studies starting each year with at least one site in the country, overall, by study type, and for major diseases. Useful for pharmaceutical and health research activity.",
+    url:"https://clinicaltrials.gov", keyRequired:false,
+    note:"Counts come from the U.S. National Library of Medicine registry, which covers trials worldwide. One request per year.",
+    vars:[
+      {code:"all",name:"Clinical Studies Started (all)",cat:"All Studies",fmt:"num",api:"ctgov"},
+      {code:"type:INTERVENTIONAL",name:"Interventional Trials Started",cat:"By Study Type",fmt:"num",api:"ctgov"},
+      {code:"type:OBSERVATIONAL",name:"Observational Studies Started",cat:"By Study Type",fmt:"num",api:"ctgov"},
+      {code:"cond:malaria",name:"Malaria Studies Started",cat:"By Disease",fmt:"num",api:"ctgov"},
+      {code:"cond:HIV",name:"HIV Studies Started",cat:"By Disease",fmt:"num",api:"ctgov"},
+      {code:"cond:tuberculosis",name:"Tuberculosis Studies Started",cat:"By Disease",fmt:"num",api:"ctgov"},
+      {code:"cond:sickle cell",name:"Sickle Cell Disease Studies Started",cat:"By Disease",fmt:"num",api:"ctgov"},
+      {code:"cond:hypertension",name:"Hypertension Studies Started",cat:"By Disease",fmt:"num",api:"ctgov"},
+      {code:"cond:diabetes",name:"Diabetes Studies Started",cat:"By Disease",fmt:"num",api:"ctgov"},
+      {code:"cond:cancer",name:"Cancer Studies Started",cat:"By Disease",fmt:"num",api:"ctgov"},
+      {code:"cond:COVID-19",name:"COVID-19 Studies Started",cat:"By Disease",fmt:"num",api:"ctgov"},
+    ]
+  },
+  {
+    id:"openfda", name:"openFDA — U.S. Drugs, Devices & Food", short:"openFDA", region:"USA", color:"#37474F",
+    desc:"U.S. Food and Drug Administration records per year: drug, device and food recalls, and adverse event reports for drugs and devices.",
+    url:"https://open.fda.gov", keyRequired:false, countryFixed:"US",
+    note:"United States only. Counts of records filed each year; not a measure of safety on its own.",
+    vars:[
+      {code:"drug/enforcement|report_date",name:"Drug Recalls (reports per year)",cat:"Recalls",fmt:"num",api:"openfda"},
+      {code:"device/enforcement|report_date",name:"Medical Device Recalls (reports per year)",cat:"Recalls",fmt:"num",api:"openfda"},
+      {code:"food/enforcement|report_date",name:"Food Recalls (reports per year)",cat:"Recalls",fmt:"num",api:"openfda"},
+      {code:"drug/event|receivedate",name:"Drug Adverse Event Reports",cat:"Adverse Events",fmt:"num",api:"openfda"},
+      {code:"device/event|date_received",name:"Medical Device Adverse Event Reports",cat:"Adverse Events",fmt:"num",api:"openfda"},
+    ]
+  },
+  {
+    id:"nasapower", name:"NASA POWER — Agro-Climate", short:"POWER", region:"Global", color:"#2E7D32",
+    desc:"Annual climate for agriculture from NASA satellite and model data, at the capital city: temperature, rainfall, humidity, wind, sunshine and soil moisture. From 1981.",
+    url:"https://power.larc.nasa.gov", keyRequired:false,
+    note:"Point values at the capital city, so they describe one location, not the whole country.",
+    vars:[
+      {code:"T2M",name:"Mean Temperature at 2 m (°C)",cat:"Temperature",fmt:"num",api:"nasapower"},
+      {code:"T2M_MAX",name:"Mean Daily Maximum Temperature (°C)",cat:"Temperature",fmt:"num",api:"nasapower"},
+      {code:"T2M_MIN",name:"Mean Daily Minimum Temperature (°C)",cat:"Temperature",fmt:"num",api:"nasapower"},
+      {code:"PRECTOTCORR",name:"Rainfall (mm per day, annual mean)",cat:"Rainfall",fmt:"num",api:"nasapower"},
+      {code:"RH2M",name:"Relative Humidity at 2 m (%)",cat:"Humidity",fmt:"pct",api:"nasapower"},
+      {code:"WS2M",name:"Wind Speed at 2 m (m/s)",cat:"Wind",fmt:"num",api:"nasapower"},
+      {code:"ALLSKY_SFC_SW_DWN",name:"Solar Radiation at Surface (kWh/m² per day)",cat:"Sunshine",fmt:"num",api:"nasapower"},
+      {code:"GWETROOT",name:"Root-Zone Soil Wetness (0–1)",cat:"Soil",fmt:"num",api:"nasapower"},
     ]
   }
 ];

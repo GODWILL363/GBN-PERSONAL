@@ -1,0 +1,381 @@
+// org/OrgApp.js — the organisation workspace. Organisation accounts (the owner who signed the organisation up, and the
+// members it invited) land here instead of the individual app. It has its own header and sections:
+// Home (overview and usage), Workspace (all EcoScope analysis tools, inside the organisation), Team (members, invitations,
+// roles, titles, feature access, seats), Projects, Activity, Data & rules, and Profile. Computers only (1024 px and wider).
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { US } from "../core/store";
+import { C, COUNTRIES, Ico } from "../core/theme";
+import { btn, inp, pill, sel } from "../ui/login";
+import { Dashboard } from "../dashboard/Dashboard";
+
+const MIN_W = 1024;
+const KINDS = ["University", "Research institute", "Think tank", "Government ministry or agency", "Central bank", "Statistics office", "International organisation", "NGO or foundation", "Bank or financial firm", "Company", "Consultancy", "Other"];
+const SIZES = ["1-5", "6-20", "21-50", "51-200", "201-1000", "1000+"];
+const ROLE_INFO = {
+  admin: "Manages the team: invites and removes members, sets roles and feature access, edits the organisation profile. Sees emails and full activity.",
+  researcher: "Uses the analysis tools the organisation allows, edits shared team projects and can share their own projects with the team.",
+  viewer: "Opens shared team projects read-only and uses the tools the organisation allows. Cannot share projects.",
+};
+const ROLE_COL = { owner: () => C.purple, admin: () => C.gold, researcher: () => C.teal, viewer: () => C.blue };
+const FEATURE_ICON = { finance: "chart", impact: "compare", ecoscript: "sheet", ai: "sparkle", share: "users" };
+const DEFAULT_ACCESS = (role) => ({ finance: true, impact: true, ecoscript: true, ai: true, share: role !== "viewer" });
+const NAV = [["home", "Home", "dash"], ["workspace", "Workspace", "chart"], ["team", "Team", "users"], ["projects", "Projects", "briefcase"], ["activity", "Activity", "clipboard"], ["data", "Data & rules", "lock"], ["profile", "Profile", "building"]];
+
+const ago = (t) => { if (!t) return "never"; const s = (Date.now() - new Date(t).getTime()) / 1000; if (s < 60) return "just now"; if (s < 3600) return `${Math.floor(s / 60)} min ago`; if (s < 86400) return `${Math.floor(s / 3600)} h ago`; if (s < 30 * 86400) return `${Math.floor(s / 86400)} d ago`; return new Date(t).toLocaleDateString(); };
+const initials = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "?";
+const hue = (n) => { let h = 0; for (const ch of String(n)) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 55% 60%)`; };
+const greet = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
+const useWide = () => { const [w, setW] = useState(typeof window === "undefined" ? 1440 : window.innerWidth); useEffect(() => { const on = () => setW(window.innerWidth); window.addEventListener("resize", on); return () => window.removeEventListener("resize", on); }, []); return w >= MIN_W; };
+
+const Avatar = ({ name, size = 28 }) => <div aria-hidden="true" style={{ width: size, height: size, borderRadius: "50%", background: hue(name), color: "#0b0e14", display: "flex", alignItems: "center", justifyContent: "center", fontSize: size * .38, fontWeight: 800, flexShrink: 0 }}>{String(name || "?").slice(0, 2).toUpperCase()}</div>;
+const RoleTag = ({ role }) => { const col = (ROLE_COL[role] || (() => C.mid))(); return <span style={{ background: `${col}1c`, color: col, border: `1px solid ${col}44`, borderRadius: 4, padding: "2px 7px", fontSize: 10, fontFamily: C.mono, fontWeight: 700, textTransform: "uppercase", whiteSpace: "nowrap" }}>{role}</span>; };
+const Panel = ({ title, right, children, style }) => (
+  <section style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12, minWidth: 0, ...style }}>
+    {(title || right) && <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}><h3 style={{ margin: 0, fontSize: 11, color: C.mid, fontFamily: C.mono, textTransform: "uppercase", letterSpacing: ".1em", fontWeight: 600 }}>{title}</h3>{right}</div>}
+    {children}
+  </section>);
+const Kpi = ({ label, val, sub, col, icon }) => (
+  <div className="eco-org-lift" style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "14px 16px", position: "relative", overflow: "hidden" }}>
+    <div style={{ position: "absolute", inset: "0 auto 0 0", width: 3, background: col }} />
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: C.dim, fontSize: 10, fontFamily: C.mono, textTransform: "uppercase", letterSpacing: ".1em" }}>{label}<span style={{ color: col }}>{icon}</span></div>
+    <div style={{ fontSize: 26, fontWeight: 700, color: C.text, margin: "6px 0 2px", fontVariantNumeric: "tabular-nums" }}>{val}</div>
+    <div style={{ color: C.mid, fontSize: 11 }}>{sub}</div>
+  </div>);
+const Field = ({ label, children, hint }) => (
+  <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <span style={{ fontSize: 10, color: C.dim, fontFamily: C.mono, textTransform: "uppercase", letterSpacing: ".08em" }}>{label}</span>{children}
+    {hint && <span style={{ color: C.dim, fontSize: 11 }}>{hint}</span>}
+  </label>);
+const Switch = ({ on, onChange, label, disabled }) => (
+  <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}
+    style={{ width: 34, height: 19, borderRadius: 10, border: "none", padding: 2, cursor: disabled ? "default" : "pointer", background: on ? C.teal : C.border, opacity: disabled ? .55 : 1, transition: "background .15s", display: "flex", justifyContent: on ? "flex-end" : "flex-start" }}>
+    <span style={{ width: 15, height: 15, borderRadius: "50%", background: "#fff", transition: "transform .15s" }} /></button>);
+const OrgMark = ({ name, size = 36 }) => <div aria-hidden="true" style={{ width: size, height: size, borderRadius: size * .24, background: `linear-gradient(135deg, ${C.purple}, ${C.gold})`, color: "#0b0e14", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: size * .36, letterSpacing: "-.02em", flexShrink: 0 }}>{initials(name)}</div>;
+const CSS = `@keyframes ecoOrgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}} .eco-org-sec{animation:ecoOrgIn .22s cubic-bezier(.2,.8,.2,1)} .eco-org-lift{transition:transform .15s ease,border-color .15s ease} .eco-org-lift:hover{transform:translateY(-2px);border-color:${C.borderHi}} .eco-org-row:hover{background:${C.surface}} .eco-org-nav:focus-visible,.eco-org-row button:focus-visible{outline:2px solid ${C.gold};outline-offset:2px} @media (prefers-reduced-motion:reduce){.eco-org-sec{animation:none}.eco-org-lift{transition:none}.eco-org-lift:hover{transform:none}}`;
+
+// ══════════════════════════════════════════════
+export function OrgApp({ user, onLogout }) {
+  const wide = useWide();
+  const [me, setMe] = useState(null); const [err, setErr] = useState(""); const [sec, setSec] = useState("home"); const [seenWs, setSeenWs] = useState(false);
+  const [toast, setToast] = useState(null); const [menu, setMenu] = useState(false);
+  const say = useCallback((msg, type = "ok") => { setToast({ msg, type }); setTimeout(() => setToast(null), 3800); }, []);
+  const reload = useCallback(async () => { try { await US.orgJoin(); } catch (e) { /* not a member yet */ } const m = await US.me(); if (m) setMe(m); else setErr("Could not load your organisation. Please sign in again."); }, []);
+  useEffect(() => { reload(); const t = setInterval(reload, 120000); return () => clearInterval(t); }, [reload]);
+  useEffect(() => { if (sec === "workspace") setSeenWs(true); }, [sec]);
+  const go = useCallback((s) => { setSec(s); setMenu(false); window.scrollTo({ top: 0 }); }, []);
+
+  if (!wide) return (<div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: C.font, display: "flex", alignItems: "center", justifyContent: "center", padding: 28 }}>
+    <div style={{ maxWidth: 380, textAlign: "center" }}>
+      <div style={{ fontSize: 34, color: C.gold, marginBottom: 12 }}><Ico n="display" /></div>
+      <h1 style={{ margin: "0 0 8px", fontSize: 19 }}>Please open this on a computer</h1>
+      <p style={{ color: C.mid, fontSize: 13, lineHeight: 1.6, margin: "0 0 18px" }}>Organisation workspaces need a screen at least {MIN_W} pixels wide for the team tables, charts and analysis tools. Sign in again from a laptop or desktop.</p>
+      <button onClick={onLogout} style={{ ...btn(), padding: "10px 22px" }}>Sign out</button>
+    </div></div>);
+  if (!me) return <div role="status" style={{ minHeight: "100vh", background: C.bg, color: C.mid, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: C.font, fontSize: 13 }}>{err || "Opening your organisation…"}</div>;
+  const org = me.org || {}; const role = org.my_role || "viewer"; const isAdmin = role === "owner" || role === "admin";
+  const fullUser = { ...user, ...me, account_type: me.account_type, org: me.org, org_access: me.org_access };
+  if (org.status !== "active") return <Pending org={org} isAdmin={isAdmin} onLogout={onLogout} onSaved={reload} />;
+  const nav = NAV;
+
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: C.font }}>
+      <style>{CSS}</style>
+      <header style={{ position: "sticky", top: 0, zIndex: 300, display: "flex", alignItems: "center", gap: 18, padding: "0 22px", height: 56, borderBottom: `1px solid ${C.border}`, background: `linear-gradient(90deg, ${C.surface}, ${C.card})`, boxShadow: "0 1px 0 rgba(0,0,0,.15)" }}>
+        <button onClick={() => go("home")} aria-label="Organisation home" style={{ display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer", color: C.text, padding: 0, minWidth: 0 }}>
+          <OrgMark name={org.name} />
+          <div style={{ textAlign: "left", minWidth: 0 }}><div style={{ fontWeight: 700, fontSize: 14, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 260 }}>{org.name}</div>
+            <div style={{ fontSize: 9, color: C.dim, fontFamily: C.mono, letterSpacing: ".14em" }}>ORGANISATION WORKSPACE · ECOSCOPE</div></div>
+        </button>
+        <nav aria-label="Organisation" style={{ display: "flex", gap: 2, flex: 1, justifyContent: "center" }}>
+          {nav.map(([k, l, ic]) => <button key={k} className="eco-org-nav" onClick={() => go(k)} aria-current={sec === k ? "page" : undefined}
+            style={{ display: "flex", alignItems: "center", gap: 7, padding: "8px 12px", borderRadius: 7, border: "none", cursor: "pointer", fontSize: 13, fontWeight: sec === k ? 700 : 500, background: sec === k ? `${C.gold}18` : "transparent", color: sec === k ? C.gold : C.mid, transition: "background .15s,color .15s" }}><Ico n={ic} />{l}</button>)}
+        </nav>
+        <div style={{ position: "relative" }}>
+          <button onClick={() => setMenu(v => !v)} aria-haspopup="menu" aria-expanded={menu} aria-label="Account menu" style={{ display: "flex", alignItems: "center", gap: 9, background: "none", border: `1px solid ${C.border}`, borderRadius: 8, padding: "5px 10px 5px 5px", cursor: "pointer", color: C.text }}>
+            <Avatar name={me.username} size={28} /><div style={{ textAlign: "left" }}><div style={{ fontSize: 12, fontWeight: 600 }}>{me.username}</div><div style={{ fontSize: 10, color: C.dim }}>{role === "owner" ? "Account owner" : role}</div></div></button>
+          {menu && <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", width: 250, background: C.surface, border: `1px solid ${C.borderHi}`, borderRadius: 8, boxShadow: C.shadow, padding: 6, zIndex: 320 }}>
+            <div style={{ padding: "8px 10px 10px", borderBottom: `1px solid ${C.border}`, marginBottom: 4 }}><div style={{ fontWeight: 700, fontSize: 13 }}>{me.username}</div><div style={{ color: C.dim, fontSize: 11 }}>{me.email}</div><div style={{ marginTop: 6 }}><RoleTag role={role} /></div></div>
+            {[["My profile in the organisation", () => go("profile")], ["Open the workspace", () => go("workspace")], ...(isAdmin ? [["Invite a team member", () => go("team")]] : []), [`Sign out`, onLogout]].map(([l, f]) =>
+              <button key={l} role="menuitem" onClick={f} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 10px", border: "none", background: "none", color: l === "Sign out" ? C.red : C.text, fontSize: 13, cursor: "pointer", borderRadius: 6 }}>{l}</button>)}
+          </div>}
+        </div>
+      </header>
+      {seenWs && <div style={{ display: sec === "workspace" ? "block" : "none" }}><Dashboard user={fullUser} onLogout={onLogout} orgMode onOrgNav={go} /></div>}
+      {sec !== "workspace" && <main style={{ maxWidth: 1320, margin: "0 auto", padding: "22px 26px 40px" }}>
+        <div key={sec} className="eco-org-sec" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {sec === "home" && <Home me={me} org={org} isAdmin={isAdmin} go={go} />}
+          {sec === "team" && <Team me={me} isAdmin={isAdmin} say={say} />}
+          {sec === "projects" && <Projects role={role} say={say} go={go} />}
+          {sec === "activity" && <Activity isAdmin={isAdmin} />}
+          {sec === "data" && <DataRules />}
+          {sec === "profile" && <Profile me={me} org={org} isAdmin={isAdmin} say={say} onSaved={reload} />}
+        </div>
+      </main>}
+      {toast && <div role="status" style={{ position: "fixed", bottom: 22, right: 22, zIndex: 500, background: C.surface, border: `1px solid ${toast.type === "err" ? C.red : C.teal}66`, color: toast.type === "err" ? C.red : C.teal, borderRadius: 8, padding: "10px 16px", fontSize: 12, boxShadow: C.shadow, maxWidth: 420 }}>{toast.msg}</div>}
+    </div>);
+}
+
+// ── waiting for approval: the owner can complete the profile meanwhile ──
+function Pending({ org, isAdmin, onLogout, onSaved }) {
+  const blocked = org.status === "suspended" || org.status === "rejected";
+  return (<div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: C.font, display: "flex", justifyContent: "center", padding: "48px 20px" }}>
+    <style>{CSS}</style>
+    <div style={{ width: "100%", maxWidth: 760, display: "flex", flexDirection: "column", gap: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 14 }}><OrgMark name={org.name} size={48} /><div style={{ flex: 1 }}><div style={{ fontSize: 20, fontWeight: 700 }}>{org.name || "Your organisation"}</div><div style={{ color: C.dim, fontSize: 11, fontFamily: C.mono, letterSpacing: ".12em" }}>ORGANISATION ACCOUNT</div></div>
+        <button onClick={onLogout} style={{ ...pill(false), padding: "7px 14px" }}>Sign out</button></div>
+      <Panel>
+        <div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+          <div style={{ fontSize: 26, color: blocked ? C.red : C.gold }}><Ico n={blocked ? "lock" : "bell"} /></div>
+          <div><div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{blocked ? (org.status === "rejected" ? "The sign-up was not approved" : "This organisation account is suspended") : "Waiting for approval"}</div>
+            <div style={{ color: C.mid, fontSize: 13, lineHeight: 1.6 }}>{blocked ? "Contact the EcoScope team through support@ecoscope.app if you think this is a mistake." : "The EcoScope team reviews every new organisation before it goes live. We will email the organisation's address when it is approved. Meanwhile, complete the profile below; it helps us approve you faster."}</div></div>
+        </div>
+      </Panel>
+      {!blocked && <ProfileForm org={org} editable={isAdmin} onSaved={onSaved} />}
+    </div></div>);
+}
+
+// ── Home ──
+function Home({ me, org, isAdmin, go }) {
+  const [d, setD] = useState(null); const [days, setDays] = useState(30); const [err, setErr] = useState("");
+  useEffect(() => { let alive = true; const load = async () => { try { const r = await US.orgOverview(days); if (alive) { setD(r); setErr(""); } } catch (e) { if (alive) setErr(e.message); } }; load(); const t = setInterval(load, 30000); return () => { alive = false; clearInterval(t); }; }, [days]);
+  const missing = !org.country || !org.kind || !org.team_size; const tick = { fill: C.dim, fontSize: 10, fontFamily: C.mono };
+  return (<>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
+      <div><div style={{ color: C.dim, fontSize: 11, fontFamily: C.mono, letterSpacing: ".1em", textTransform: "uppercase" }}>{[org.kind, org.country].filter(Boolean).join(" · ") || "Organisation"}</div>
+        <h1 style={{ margin: "4px 0 0", fontSize: 24, fontWeight: 700, letterSpacing: "-.01em" }}>{greet()}, {me.username}</h1></div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button onClick={() => go("workspace")} style={{ ...btn(), padding: "9px 18px", fontSize: 13, display: "flex", gap: 7, alignItems: "center" }}><Ico n="chart" /> Open the workspace</button>
+        {isAdmin && <button onClick={() => go("team")} style={{ ...pill(false, C.purple), padding: "9px 16px", fontSize: 13 }}>+ Invite a member</button>}
+      </div>
+    </div>
+    {isAdmin && missing && <div style={{ background: `${C.gold}12`, border: `1px solid ${C.gold}44`, borderRadius: 8, padding: "10px 14px", fontSize: 12, color: C.gold, display: "flex", justifyContent: "space-between", alignItems: "center" }}>Complete the organisation profile (country, type of organisation, team size).<button onClick={() => go("profile")} style={{ ...pill(false, C.gold), padding: "4px 12px" }}>Complete profile</button></div>}
+    {err && <div style={{ color: C.red, fontSize: 12 }}>{err}</div>}
+    {!d ? <div role="status" style={{ color: C.mid, fontSize: 13 }}>Loading…</div> : <>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 12 }}>
+        <Kpi label="Team" val={d.kpis.members} sub={`${d.kpis.seatsLeft} of ${d.seats} seats free`} col={C.purple} icon={<Ico n="users" />} />
+        <Kpi label="Active this week" val={d.kpis.active7} sub={`${d.kpis.members ? Math.round(100 * d.kpis.active7 / d.kpis.members) : 0}% of the team`} col={C.teal} icon={<Ico n="sparkle" />} />
+        <Kpi label={`Actions, ${days} days`} val={d.kpis.actions.toLocaleString()} sub="analyses, exports, saves" col={C.blue} icon={<Ico n="chart" />} />
+        <Kpi label="Team projects" val={d.kpis.teamProjects} sub="shared inside the organisation" col={C.gold} icon={<Ico n="briefcase" />} />
+        <Kpi label="Organisation data" val={d.kpis.datasets} sub="Data Vault sets for you" col={C.orange || C.gold} icon={<Ico n="sheet" />} />
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12 }}>
+        <Panel title="Team usage over time" right={<div style={{ display: "flex", gap: 4 }}>{[7, 30, 90, 180].map(n => <button key={n} onClick={() => setDays(n)} aria-pressed={days === n} style={{ ...pill(days === n), padding: "3px 9px", fontSize: 10 }}>{n}d</button>)}</div>}>
+          <div style={{ height: 230 }}><ResponsiveContainer><AreaChart data={d.series} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
+            <defs><linearGradient id="orgArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={C.purple} stopOpacity={.45} /><stop offset="100%" stopColor={C.purple} stopOpacity={0} /></linearGradient></defs>
+            <CartesianGrid stroke={C.border} strokeDasharray="3 3" vertical={false} /><XAxis dataKey="day" tick={tick} tickFormatter={v => v.slice(5)} minTickGap={24} /><YAxis tick={tick} allowDecimals={false} />
+            <Tooltip contentStyle={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 11 }} labelStyle={{ color: C.mid }} />
+            <Area type="monotone" dataKey="actions" stroke={C.purple} strokeWidth={2} fill="url(#orgArea)" name="Actions" /></AreaChart></ResponsiveContainer></div>
+        </Panel>
+        <Panel title="What the team does">
+          {!d.topActions.length ? <div style={{ color: C.dim, fontSize: 12 }}>No activity in this period yet.</div> :
+            <div style={{ height: 230 }}><ResponsiveContainer><BarChart data={d.topActions.slice(0, 8)} layout="vertical" margin={{ top: 0, right: 10, left: 0, bottom: 0 }}>
+              <XAxis type="number" hide /><YAxis type="category" dataKey="action" width={130} tick={{ ...tick, fill: C.mid }} />
+              <Tooltip contentStyle={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 11 }} cursor={{ fill: `${C.gold}10` }} />
+              <Bar dataKey="n" fill={C.teal} radius={[0, 4, 4, 0]} name="Times" /></BarChart></ResponsiveContainer></div>}
+        </Panel>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+        <Panel title="Most active">
+          {[...d.perMember].sort((a, b) => b.actions - a.actions).slice(0, 6).map(m => { const max = Math.max(1, ...d.perMember.map(x => x.actions));
+            return <div key={m.username} style={{ display: "flex", alignItems: "center", gap: 10 }}><Avatar name={m.username} size={22} /><span style={{ width: 100, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis" }}>{m.username}</span>
+              <div style={{ flex: 1, height: 6, background: C.border, borderRadius: 3, overflow: "hidden" }}><div style={{ width: `${100 * m.actions / max}%`, height: "100%", background: hue(m.username), transition: "width .4s ease" }} /></div>
+              <span style={{ width: 34, textAlign: "right", fontSize: 11, color: C.mid, fontFamily: C.mono }}>{m.actions}</span></div>; })}
+        </Panel>
+        <Panel title="Latest activity" right={<button onClick={() => go("activity")} style={{ ...pill(false), padding: "3px 9px", fontSize: 10 }}>All →</button>}>
+          {!d.recent.length ? <div style={{ color: C.dim, fontSize: 12 }}>Nothing yet.</div> : d.recent.slice(0, 6).map((a, i) => <div key={i} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12 }}><Avatar name={a.username} size={20} /><span style={{ fontWeight: 600 }}>{a.username}</span><span style={{ color: C.mid, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.action}</span><span style={{ color: C.dim, fontSize: 10, fontFamily: C.mono }}>{ago(a.ts)}</span></div>)}
+        </Panel>
+        <Panel title="Team projects" right={<button onClick={() => go("projects")} style={{ ...pill(false), padding: "3px 9px", fontSize: 10 }}>All →</button>}>
+          {!d.teamProjects.length ? <div style={{ color: C.dim, fontSize: 12, lineHeight: 1.5 }}>No shared projects yet. Save a project in the workspace, then share it with the team from Projects.</div> :
+            d.teamProjects.slice(0, 5).map(p => <div key={p.id} style={{ fontSize: 12 }}><div style={{ fontWeight: 600 }}>{p.name || "Untitled"}</div><div style={{ color: C.dim, fontSize: 11 }}>{p.owner} · {p.team.length + 1} people · {ago(p.updated_at)}</div></div>)}
+        </Panel>
+      </div>
+    </>}
+  </>);
+}
+
+// ── Team: members, invitations, roles, titles, feature access ──
+function Team({ me, isAdmin, say }) {
+  const [t, setT] = useState(null); const [busy, setBusy] = useState(false); const [q, setQ] = useState(""); const [open, setOpen] = useState("");
+  const [f, setF] = useState({ email: "", title: "", role: "researcher", access: DEFAULT_ACCESS("researcher") }); const [link, setLink] = useState("");
+  const load = useCallback(async () => { try { setT(await US.orgTeam()); } catch (e) { say(e.message, "err"); } }, [say]);
+  useEffect(() => { load(); }, [load]);
+  const run = async (fn, msg) => { setBusy(true); try { const r = await fn(); if (msg) say(msg); await load(); setBusy(false); return r; } catch (e) { say(e.message, "err"); setBusy(false); return null; } };
+  if (!t) return <div role="status" style={{ color: C.mid, fontSize: 13 }}>Loading the team…</div>;
+  const feats = Object.entries(t.features || {}); const full = t.used >= t.seats;
+  const rows = t.members.filter(m => !q || `${m.username} ${m.email || ""} ${m.title || ""}`.toLowerCase().includes(q.toLowerCase()));
+  const invite = async (e) => { e.preventDefault(); if (!f.email.trim()) return; const r = await run(() => US.orgInvite({ ...f, email: f.email.trim() }));
+    if (r) { say(r.emailed ? `Invitation emailed to ${f.email.trim()}` : "Invitation created. Email is not set up, so copy the link below and send it yourself."); setLink(r.link || ""); setF({ email: "", title: "", role: "researcher", access: DEFAULT_ACCESS("researcher") }); } };
+  return (<>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12 }}>
+      <div><h1 style={{ margin: 0, fontSize: 20 }}>Team</h1><div style={{ color: C.mid, fontSize: 12, marginTop: 4 }}>Each member has their own organisation login. {isAdmin ? "You decide their role and which tools they can use." : "Organisation admins manage roles and access."}</div></div>
+      <div style={{ minWidth: 260 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: C.mid, marginBottom: 5 }}><span>Seats</span><span style={{ fontFamily: C.mono, color: full ? C.red : C.text }}>{t.used} / {t.seats}</span></div>
+        <div style={{ height: 8, background: C.border, borderRadius: 4, overflow: "hidden" }}><div style={{ width: `${Math.min(100, 100 * t.used / t.seats)}%`, height: "100%", background: full ? C.red : `linear-gradient(90deg, ${C.teal}, ${C.purple})`, transition: "width .5s ease" }} /></div>
+        <div style={{ color: C.dim, fontSize: 10, marginTop: 4 }}>Members plus open invitations. More seats: ask the EcoScope team.</div>
+      </div>
+    </div>
+    <div style={{ display: "grid", gridTemplateColumns: isAdmin ? "1fr 340px" : "1fr", gap: 14, alignItems: "start" }}>
+      <Panel title={`Members (${t.members.length})`} right={<input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, email or title" aria-label="Search members" style={{ ...inp, width: 230, marginBottom: 0, padding: "6px 10px", fontSize: 12 }} />}>
+        <div role="table" aria-label="Team members">
+          {rows.map(m => { const mine = m.username === me.username; const ro = m.owner ? "owner" : m.role; const exp = open === m.username;
+            return (<div key={m.username} role="row" style={{ borderBottom: `1px solid ${C.border}` }}>
+              <div className="eco-org-row" style={{ display: "grid", gridTemplateColumns: "minmax(200px,1.6fr) minmax(130px,1fr) 120px 110px auto", gap: 10, alignItems: "center", padding: "9px 6px", borderRadius: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}><Avatar name={m.username} size={30} /><div style={{ minWidth: 0 }}><div style={{ fontWeight: 700, fontSize: 13 }}>{m.username}{mine && <span style={{ color: C.dim, fontWeight: 400 }}> (you)</span>}</div>
+                  <div style={{ color: C.dim, fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[m.title, isAdmin ? m.email : m.country].filter(Boolean).join(" · ") || "—"}</div></div></div>
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>{feats.map(([k, l]) => <span key={k} title={`${l}: ${m.access[k] ? "on" : "off"}`} style={{ color: m.access[k] ? C.teal : C.dim, opacity: m.access[k] ? 1 : .45, fontSize: 13 }}><Ico n={FEATURE_ICON[k] || "sparkle"} /></span>)}</div>
+                <div>{isAdmin && !m.owner && !mine ? <select value={m.role} disabled={busy} aria-label={`Role of ${m.username}`} onChange={e => run(() => US.orgUpdateMember(m.username, { role: e.target.value }), `${m.username} is now ${e.target.value}`)} style={{ ...sel, marginBottom: 0, padding: "4px 6px", fontSize: 11 }}>{Object.keys(ROLE_INFO).map(r => <option key={r}>{r}</option>)}</select> : <RoleTag role={ro} />}</div>
+                <div style={{ color: C.mid, fontSize: 11, fontFamily: C.mono }}>{m.status === "suspended" ? <span style={{ color: C.red }}>suspended</span> : ago(m.last_login)}</div>
+                <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>{isAdmin && !m.owner && <button onClick={() => setOpen(exp ? "" : m.username)} aria-expanded={exp} style={{ ...pill(exp), padding: "4px 10px", fontSize: 11 }}>{exp ? "Close" : "Access"}</button>}
+                  {isAdmin && !m.owner && !mine && <button disabled={busy} onClick={() => { if (window.confirm(`Remove ${m.username}? Their organisation login is closed at once. Projects they own stay in EcoScope.`)) run(() => US.orgRemoveMember(m.username), `${m.username} removed`); }} style={{ ...pill(false, C.red), color: C.red, padding: "4px 10px", fontSize: 11 }}>Remove</button>}</div>
+              </div>
+              {exp && <MemberAccess m={m} feats={feats} busy={busy} onSave={(patch) => run(() => US.orgUpdateMember(m.username, patch), `${m.username} updated`)} />}
+            </div>); })}
+        </div>
+        {isAdmin && t.invites.length > 0 && <div style={{ marginTop: 6 }}>
+          <div style={{ fontSize: 10, color: C.dim, fontFamily: C.mono, textTransform: "uppercase", letterSpacing: ".1em", margin: "6px 0" }}>Waiting to accept ({t.invites.length})</div>
+          {t.invites.map(i => <div key={i.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 6px", fontSize: 12, borderBottom: `1px dashed ${C.border}` }}><span style={{ color: C.mid }}><Ico n="mail" /></span><span style={{ flex: 1 }}>{i.email}{i.title ? <span style={{ color: C.dim }}> · {i.title}</span> : null}</span><RoleTag role={i.role} /><span style={{ color: C.dim, fontSize: 10, fontFamily: C.mono }}>sent {ago(i.sent)}</span>
+            <button disabled={busy} onClick={() => run(() => US.orgInvite({ email: i.email, title: i.title, role: i.role, access: i.access }), "Invitation sent again")} style={{ ...pill(false), padding: "3px 9px", fontSize: 10 }}>Resend</button>
+            <button disabled={busy} onClick={() => run(() => US.orgCancelInvite(i.key), "Invitation cancelled")} style={{ ...pill(false, C.red), color: C.red, padding: "3px 9px", fontSize: 10 }}>Cancel</button></div>)}
+        </div>}
+      </Panel>
+      {isAdmin && <Panel title="Invite a team member">
+        <form onSubmit={invite} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <Field label="Work email"><input type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} disabled={full} placeholder="name@organisation.org" style={{ ...inp, marginBottom: 0, fontSize: 12 }} /></Field>
+          <Field label="Job title (optional)"><input value={f.title} onChange={e => setF({ ...f, title: e.target.value })} placeholder="e.g. Senior Economist" style={{ ...inp, marginBottom: 0, fontSize: 12 }} /></Field>
+          <Field label="Role">
+            <div style={{ display: "flex", gap: 6 }}>{Object.keys(ROLE_INFO).map(r => <button type="button" key={r} aria-pressed={f.role === r} onClick={() => setF({ ...f, role: r, access: DEFAULT_ACCESS(r) })} style={{ ...pill(f.role === r, ROLE_COL[r]()), flex: 1, textTransform: "capitalize", padding: "6px" }}>{r}</button>)}</div>
+            <span style={{ color: C.dim, fontSize: 11, lineHeight: 1.5 }}>{ROLE_INFO[f.role]}</span>
+          </Field>
+          <Field label="Tools they can use">
+            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>{feats.map(([k, l]) => <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}><span style={{ color: C.mid, width: 16 }}><Ico n={FEATURE_ICON[k] || "sparkle"} /></span><span style={{ flex: 1 }}>{l}</span><Switch on={f.access[k]} label={l} onChange={v => setF({ ...f, access: { ...f.access, [k]: v } })} /></div>)}</div>
+          </Field>
+          <button disabled={busy || full || !f.email.trim()} style={{ ...btn(), padding: "10px", fontSize: 13, opacity: full || !f.email.trim() ? .5 : 1 }}>{full ? "All seats are taken" : "Send invitation"}</button>
+          {link && <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 6, padding: 8, fontSize: 11, wordBreak: "break-all", fontFamily: C.mono }}>{link}<button type="button" onClick={() => { navigator.clipboard && navigator.clipboard.writeText(link); say("Link copied"); }} style={{ ...pill(false), marginTop: 6, padding: "3px 9px", fontSize: 10, display: "block" }}>Copy link</button></div>}
+        </form>
+      </Panel>}
+    </div>
+  </>);
+}
+function MemberAccess({ m, feats, busy, onSave }) {
+  const [a, setA] = useState(m.access); const [title, setTitle] = useState(m.title || ""); const dirty = JSON.stringify(a) !== JSON.stringify(m.access) || title !== (m.title || "");
+  return (<div style={{ background: C.surface, borderRadius: 8, padding: 14, margin: "0 6px 10px", display: "grid", gridTemplateColumns: "240px 1fr auto", gap: 18, alignItems: "start" }}>
+    <Field label="Job title"><input value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Research Analyst" style={{ ...inp, marginBottom: 0, fontSize: 12 }} /></Field>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(170px, 1fr))", gap: "8px 18px" }}>{feats.map(([k, l]) => <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}><Switch on={a[k]} label={l} onChange={v => setA({ ...a, [k]: v })} /><span>{l}</span></div>)}</div>
+    <button disabled={!dirty || busy} onClick={() => onSave({ access: a, title })} style={{ ...btn(), padding: "8px 16px", fontSize: 12, opacity: dirty ? 1 : .45 }}>Save</button>
+  </div>);
+}
+
+// ── Projects ──
+function Projects({ role, say, go }) {
+  const [d, setD] = useState(null); const [pick, setPick] = useState(""); const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => { try { setD(await US.orgOverview(30)); } catch (e) { say(e.message, "err"); } }, [say]);
+  useEffect(() => { load(); }, [load]);
+  if (!d) return <div role="status" style={{ color: C.mid, fontSize: 13 }}>Loading projects…</div>;
+  return (<>
+    <h1 style={{ margin: 0, fontSize: 20 }}>Team projects</h1>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 14, alignItems: "start" }}>
+      <Panel title={`Shared inside the organisation (${d.teamProjects.length})`}>
+        {!d.teamProjects.length ? <div style={{ color: C.dim, fontSize: 12, padding: "14px 0" }}>Nothing shared yet.</div> :
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 10 }}>{d.teamProjects.map(p => (
+            <div key={p.id} className="eco-org-lift" style={{ border: `1px solid ${C.border}`, borderRadius: 8, padding: 12, background: C.surface, display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>{p.name || "Untitled project"}</div>
+              <div style={{ color: C.mid, fontSize: 11 }}>Owner {p.owner} · updated {ago(p.updated_at)}{p.domain ? ` · ${p.domain}` : ""}</div>
+              <div style={{ display: "flex", alignItems: "center" }}>{[{ username: p.owner }, ...p.team].slice(0, 7).map((x, i) => <div key={x.username} title={x.username} style={{ marginLeft: i ? -6 : 0, border: `2px solid ${C.surface}`, borderRadius: "50%" }}><Avatar name={x.username} size={22} /></div>)}</div>
+              <button onClick={() => go("workspace")} style={{ ...pill(false, C.gold), alignSelf: "flex-start", padding: "4px 10px", fontSize: 11 }}>Open in the workspace (Projects → Shared with me)</button>
+            </div>))}</div>}
+      </Panel>
+      <Panel title="Share one of your projects">
+        {role === "viewer" ? <div style={{ color: C.dim, fontSize: 12 }}>Viewers cannot share projects.</div> : !d.myProjects.length ? <div style={{ color: C.dim, fontSize: 12, lineHeight: 1.5 }}>Save a project in the workspace first (the Project button at the top).</div> : <>
+          <select value={pick} onChange={e => setPick(e.target.value)} aria-label="Project to share" style={{ ...sel, marginBottom: 0, fontSize: 12 }}><option value="">Choose a project…</option>{d.myProjects.map(p => <option key={p.id} value={p.id}>{p.name || "Untitled"}</option>)}</select>
+          <div style={{ color: C.dim, fontSize: 11, lineHeight: 1.5 }}>Everyone in the team gets access: admins and researchers can edit, viewers read only. You stay the owner.</div>
+          <button disabled={!pick || busy} onClick={async () => { setBusy(true); try { const r = await US.orgShareProject(pick); say(`Shared with ${r.added} team members`); setPick(""); await load(); } catch (e) { say(e.message, "err"); } setBusy(false); }} style={{ ...btn(), padding: "9px", fontSize: 12, opacity: pick ? 1 : .5 }}>Share with the team</button></>}
+      </Panel>
+    </div>
+  </>);
+}
+
+// ── Activity ──
+function Activity({ isAdmin }) {
+  const [who, setWho] = useState(""); const [items, setItems] = useState(null); const [q, setQ] = useState(""); const [team, setTeam] = useState([]);
+  useEffect(() => { US.orgTeam().then(t => setTeam(t.members || [])).catch(() => {}); }, []);
+  useEffect(() => { let alive = true; const load = async () => { try { const r = await US.orgActivity(who); if (alive) setItems(r.items || []); } catch (e) { if (alive) setItems([]); } }; setItems(null); load(); const t = setInterval(load, 20000); return () => { alive = false; clearInterval(t); }; }, [who]);
+  const shown = (items || []).filter(a => !q || `${a.action} ${a.detail || ""}`.toLowerCase().includes(q.toLowerCase()));
+  const byDay = useMemo(() => { const g = {}; shown.forEach(a => { const k = String(a.ts).slice(0, 10); (g[k] = g[k] || []).push(a); }); return Object.entries(g); }, [shown]);
+  return (<>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><h1 style={{ margin: 0, fontSize: 20 }}>Activity</h1>
+      <div style={{ display: "flex", gap: 8 }}><input value={q} onChange={e => setQ(e.target.value)} placeholder="Filter actions" aria-label="Filter actions" style={{ ...inp, width: 200, marginBottom: 0, padding: "7px 10px", fontSize: 12 }} />
+        <select value={who} onChange={e => setWho(e.target.value)} aria-label="Member" style={{ ...sel, width: 180, marginBottom: 0, padding: "7px 8px", fontSize: 12 }}><option value="">Everyone</option>{team.map(m => <option key={m.username}>{m.username}</option>)}</select></div></div>
+    <Panel>
+      {!isAdmin && <div style={{ color: C.dim, fontSize: 11 }}>Details are shown to organisation admins only.</div>}
+      {items === null ? <div role="status" style={{ color: C.mid, fontSize: 12 }}>Loading…</div> : !shown.length ? <div style={{ color: C.dim, fontSize: 12, padding: "14px 0" }}>No activity.</div> :
+        byDay.map(([day, list]) => (<div key={day}>
+          <div style={{ color: C.dim, fontSize: 10, fontFamily: C.mono, textTransform: "uppercase", letterSpacing: ".1em", padding: "10px 0 4px" }}>{new Date(day).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}</div>
+          {list.map((a, i) => (<div key={i} className="eco-org-row" style={{ display: "grid", gridTemplateColumns: "54px 26px 140px 1fr", gap: 10, alignItems: "center", padding: "6px 4px", borderRadius: 6, fontSize: 12 }}>
+            <span style={{ color: C.dim, fontFamily: C.mono, fontSize: 10 }}>{new Date(a.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span><Avatar name={a.username} size={22} /><span style={{ fontWeight: 600 }}>{a.username}</span>
+            <span style={{ color: C.mid, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.action}{a.detail ? <span style={{ color: C.dim }}> · {a.detail}</span> : null}</span></div>))}
+        </div>))}
+    </Panel>
+  </>);
+}
+
+// ── Data & rules ──
+function DataRules() {
+  const [d, setD] = useState(null); useEffect(() => { US.orgOverview(30).then(setD).catch(() => setD({ datasets: [] })); }, []);
+  return (<>
+    <h1 style={{ margin: 0, fontSize: 20 }}>Data & rules</h1>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, alignItems: "start" }}>
+      <Panel title="Organisation datasets">
+        {!d ? <div style={{ color: C.mid, fontSize: 12 }}>Loading…</div> : !d.datasets.length ? <div style={{ color: C.dim, fontSize: 12, lineHeight: 1.6 }}>No Data Vault datasets are assigned to your organisation yet. The EcoScope team can publish datasets for your organisation only; your team then finds them in the workspace under Data Vault.</div> :
+          d.datasets.map(x => <div key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "8px 0", borderBottom: `1px solid ${C.border}`, fontSize: 12 }}><div><div style={{ fontWeight: 700 }}>{x.title}</div><div style={{ color: C.dim, fontSize: 11 }}>{x.n_rows ? `${Number(x.n_rows).toLocaleString()} rows · ` : ""}updated {ago(x.updated_at)}</div></div><span style={{ color: x.published ? C.teal : C.gold, fontSize: 10, fontFamily: C.mono }}>{x.published ? "PUBLISHED" : "DRAFT"}</span></div>)}
+      </Panel>
+      <Panel title="Roles and rules">
+        <div style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 12, lineHeight: 1.5 }}><RoleTag role="owner" /><span style={{ color: C.mid }}>The account that signed the organisation up. Always an admin with full access; cannot be removed.</span></div>
+        {Object.entries(ROLE_INFO).map(([r, t]) => <div key={r} style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 12, lineHeight: 1.5 }}><RoleTag role={r} /><span style={{ color: C.mid }}>{t}</span></div>)}
+        <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 10, color: C.mid, fontSize: 12, lineHeight: 1.6 }}>
+          Organisation logins are separate from personal EcoScope accounts. Admins choose which tools each member can use; the change applies within a minute. Removing a member closes their organisation login at once. Every action is recorded in Activity. Seats and organisation datasets are set with the EcoScope team.</div>
+      </Panel>
+    </div>
+  </>);
+}
+
+// ── Profile ──
+function ProfileForm({ org, editable, onSaved, say }) {
+  const [f, setF] = useState({ name: org.name || "", country: org.country || "", kind: org.kind || "", team_size: org.team_size || "", website: org.website || "", about: org.about || "" }); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
+  const keys = Object.keys(f); const dirty = keys.some(k => (f[k] || "") !== (org[k] || ""));
+  const save = async (e) => { e.preventDefault(); setBusy(true); setMsg(""); try { await US.orgSaveProfile(f); (say || setMsg)("Profile saved"); onSaved && onSaved(); } catch (er) { say ? say(er.message, "err") : setMsg(er.message); } setBusy(false); };
+  return (<Panel title="Organisation profile">
+    <form onSubmit={save} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+      <Field label="Organisation name"><input value={f.name} disabled={!editable} onChange={e => setF({ ...f, name: e.target.value })} style={{ ...inp, marginBottom: 0, fontSize: 13 }} /></Field>
+      <Field label="Country"><input list="eco-org-countries" value={f.country} disabled={!editable} onChange={e => setF({ ...f, country: e.target.value })} placeholder="e.g. Ghana" style={{ ...inp, marginBottom: 0, fontSize: 13 }} />
+        <datalist id="eco-org-countries">{COUNTRIES.map(c => <option key={c.code} value={c.name} />)}</datalist></Field>
+      <Field label="Type of organisation"><select value={f.kind} disabled={!editable} onChange={e => setF({ ...f, kind: e.target.value })} style={{ ...sel, marginBottom: 0, fontSize: 13 }}><option value="">Choose…</option>{KINDS.map(k => <option key={k}>{k}</option>)}</select></Field>
+      <Field label="Team size"><div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>{SIZES.map(z => <button type="button" key={z} disabled={!editable} aria-pressed={f.team_size === z} onClick={() => setF({ ...f, team_size: z })} style={{ ...pill(f.team_size === z, C.purple), padding: "6px 10px", fontSize: 12 }}>{z}</button>)}</div></Field>
+      <Field label="Website"><input value={f.website} disabled={!editable} onChange={e => setF({ ...f, website: e.target.value })} placeholder="https://" style={{ ...inp, marginBottom: 0, fontSize: 13 }} /></Field>
+      <Field label="About (optional)"><input value={f.about} disabled={!editable} onChange={e => setF({ ...f, about: e.target.value })} placeholder="What your team works on" style={{ ...inp, marginBottom: 0, fontSize: 13 }} /></Field>
+      <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 12 }}>
+        {editable ? <button disabled={!dirty || busy} style={{ ...btn(), padding: "9px 20px", fontSize: 13, opacity: dirty ? 1 : .5 }}>{busy ? "Saving…" : "Save profile"}</button> : <span style={{ color: C.dim, fontSize: 12 }}>Only organisation admins can change the profile.</span>}
+        {msg && <span style={{ color: C.teal, fontSize: 12 }}>{msg}</span>}
+      </div>
+    </form>
+  </Panel>);
+}
+function Profile({ me, org, isAdmin, say, onSaved }) {
+  const [title, setTitle] = useState(""); const [busy, setBusy] = useState(false);
+  useEffect(() => { US.orgTeam().then(t => { const m = (t.members || []).find(x => x.username === me.username); setTitle((m && m.title) || ""); }).catch(() => {}); }, [me.username]);
+  return (<>
+    <h1 style={{ margin: 0, fontSize: 20 }}>Profile</h1>
+    <ProfileForm org={org} editable={isAdmin} onSaved={onSaved} say={say} />
+    <Panel title="You in this organisation">
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 14, alignItems: "end" }}>
+        <Field label="Login"><div style={{ fontSize: 13, padding: "9px 0" }}>{me.username} · {me.email}</div></Field>
+        <Field label="Job title"><input value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Senior Economist" style={{ ...inp, marginBottom: 0, fontSize: 13 }} /></Field>
+        <button disabled={busy} onClick={async () => { setBusy(true); try { await US.orgSetTitle(title); say("Title saved"); } catch (e) { say(e.message, "err"); } setBusy(false); }} style={{ ...btn(), padding: "9px 18px", fontSize: 12 }}>Save</button>
+      </div>
+      <div style={{ color: C.dim, fontSize: 11 }}>Change your password or appearance in the workspace: your profile menu → Settings.</div>
+    </Panel>
+    <Panel title="Plan">
+      <div style={{ color: C.mid, fontSize: 13, lineHeight: 1.6 }}><b style={{ color: C.text }}>Organisation</b> · {org.seats || 10} seats. Every team member gets the Premium tools their admins allow, inside this workspace.</div>
+    </Panel>
+  </>);
+}

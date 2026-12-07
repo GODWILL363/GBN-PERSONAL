@@ -1,12 +1,14 @@
 // admin/AdminPanel.js — split from App.js (code unchanged; only imports and exports were added)
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Logo } from "../ui/Logo";
 import { useIsMobile } from "../core/fetch";
 import { US, openIesgi } from "../core/store";
-import { C, COUNTRIES, Ico, PLANS, applyTheme, globalCSS, ink } from "../core/theme";
+import { C, COUNTRIES, Ico, PLANS, applyTheme, globalCSS, ink, vh } from "../core/theme";
 import { AdminSupportInbox } from "../impact/tabs";
 import { btn, inp, pill, sel } from "../ui/login";
 import { AdminVault } from "../vault/vault";
 import { NewsButton } from "../ui/news";
+import { AdminOrgsTab, ApprovalsTab, DeputiesTab, MyRequestsTab } from "./governance";
 
 // ══════════════════════════════════════════════
 // MOCK DATA FOR ADMIN
@@ -30,7 +32,7 @@ const SOURCE_STATUS = [
 // ══════════════════════════════════════════════
 // INVITE MODAL
 // ══════════════════════════════════════════════
-function InviteModal({onClose,onDone}){
+function InviteModal({onClose,onDone,deputy}){
   const [email,setEmail]=useState('');
   const [role,setRole]=useState('user');
   const [err,setErr]=useState('');
@@ -44,6 +46,7 @@ function InviteModal({onClose,onDone}){
     const res=await US.invite(email.trim(),role);
     setLoading(false);
     if(res.error){setErr(res.error);return;}
+    if(res.queued){ onClose(); return; } // a deputy's invitation waits for the owner's approval
     setInviteLink(`${window.location.origin}/?invite=${res.inviteToken}`); setEmailed(res.emailed);
     setSent(true); onDone();
   };
@@ -78,7 +81,7 @@ function InviteModal({onClose,onDone}){
             <div style={{marginBottom:20}}>
               <div style={{color:C.mid,fontSize:10,fontFamily:C.mono,letterSpacing:'0.14em',textTransform:'uppercase',marginBottom:7}}>Role</div>
               <div style={{display:'flex',gap:8}}>
-                {['user','analyst','admin'].map(r=>(
+                {(deputy?['user']:['user','analyst','admin']).map(r=>(
                   <button key={r} type="button" onClick={()=>setRole(r)} style={{...pill(role===r),flex:1,textAlign:'center',padding:'8px',textTransform:'capitalize',fontSize:11}}>{r}</button>
                 ))}
               </div>
@@ -97,7 +100,7 @@ function InviteModal({onClose,onDone}){
 // ══════════════════════════════════════════════
 // EDIT USER MODAL
 // ══════════════════════════════════════════════
-function EditUserModal({user:u,onClose,onSave}){
+function EditUserModal({user:u,onClose,onSave,deputy}){
   const [email,setEmail]=useState(u.email||'');
   const [role,setRole]=useState(u.role||'user');
   const [plan,setPlan]=useState(u.plan||'free');
@@ -105,7 +108,12 @@ function EditUserModal({user:u,onClose,onSave}){
   const [country,setCountry]=useState(u.country||'GH');
   const [err,setErr]=useState('');
   const save=async()=>{
+    if(deputy){ // deputies can change only the account status and country; plan changes always go to the owner
+      const r=await US.updateProfile(u.username,{plan_status:status,country}); if(r&&r.error){setErr(r.error);return;}
+      if(plan!==u.plan){ const q=await US.setPlan(u.username,plan,status); if(q&&q.error){setErr(q.error);return;} }
+      onSave(r&&r.queued); return; }
     if(!email.trim()||!email.includes('@')){setErr('Valid email required');return;}
+    if(role==='deputy'&&u.role!=='deputy'){setErr('Make deputies from the Deputies tab, where you choose what they can do.');return;}
     await US.updateProfile(u.username,{email,role,plan,plan_status:status,country});
     if(plan!==u.plan||status!==u.planStatus) await US.setPlan(u.username,plan,status);
     onSave();
@@ -118,12 +126,13 @@ function EditUserModal({user:u,onClose,onSave}){
   );
   return(
     <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.85)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:9999,backdropFilter:'blur(6px)'}}>
-      <div style={{background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:8,padding:'32px 36px',width:500,fontFamily:C.font,maxHeight:'85vh',overflowY:'auto',boxShadow:'0 32px 80px rgba(0,0,0,.7)'}}>
+      <div style={{background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:8,padding:'32px 36px',width:500,fontFamily:C.font,maxHeight:vh(85),overflowY:'auto',boxShadow:'0 32px 80px rgba(0,0,0,.7)'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:24}}>
           <div><h2 style={{color:C.text,fontSize:16,fontWeight:700,margin:'0 0 3px'}}><Ico n="pencil"/> Edit User</h2><div style={{color:C.mid,fontSize:11,fontFamily:C.mono}}>@{u.username}</div></div>
           <button onClick={onClose} style={{background:'none',border:'none',color:C.mid,cursor:'pointer',fontSize:18}}>✕</button>
         </div>
-        <Row label="Email Address">
+        {deputy&&<div style={{background:`${C.gold}12`,border:`1px solid ${C.gold}44`,borderRadius:6,padding:'9px 12px',marginBottom:14,color:C.gold,fontSize:11,lineHeight:1.5}}>As a deputy you can suspend or reactivate the account and change its country. A plan change is sent to the owner for approval.</div>}
+        {!deputy&&<><Row label="Email Address">
           <input value={email} onChange={e=>setEmail(e.target.value)} type="email" style={{...inp,fontSize:12,border:`1px solid ${email?C.gold:C.border}`}}/>
         </Row>
         <Row label="Role">
@@ -132,7 +141,7 @@ function EditUserModal({user:u,onClose,onSave}){
               <button key={r} onClick={()=>setRole(r)} disabled={u.username==='admin'&&r!=='admin'} style={{...pill(role===r),flex:1,textAlign:'center',padding:'8px',textTransform:'capitalize',fontSize:11,opacity:u.username==='admin'&&r!=='admin'?.4:1}}>{r}</button>
             ))}
           </div>
-        </Row>
+        </Row></>}
         <Row label="Subscription Plan">
           <div style={{display:'flex',gap:8}}>
             {Object.entries(PLANS).map(([key,pl])=>(
@@ -142,7 +151,7 @@ function EditUserModal({user:u,onClose,onSave}){
         </Row>
         <Row label="Account Status">
           <div style={{display:'flex',gap:8}}>
-            {['active','suspended','invited'].map(s=>(
+            {(deputy?['active','suspended']:['active','suspended','invited']).map(s=>(
               <button key={s} onClick={()=>setStatus(s)} style={{...pill(status===s,s==='active'?C.teal:s==='suspended'?C.red:C.blue),flex:1,textAlign:'center',padding:'8px',textTransform:'capitalize',fontSize:11}}>{s}</button>
             ))}
           </div>
@@ -162,13 +171,19 @@ function EditUserModal({user:u,onClose,onSave}){
   );
 }
 function AdminPanel({user, onLogout}) {
+  const isOwner=user.role==="admin"||user.username==="admin";
+  const [perms,setPerms]=useState(user.admin_perms||{}); const [areaInfo,setAreaInfo]=useState({}); const [pendingApprovals,setPendingApprovals]=useState(0); const [pendingOrgs,setPendingOrgs]=useState(0);
+  useEffect(()=>{ if(isOwner) return; let alive=true; const load=async()=>{ const me=await US.me(); if(alive&&me){ if(me.role!=="deputy"){ onLogout(); return; } setPerms(me.admin_perms||{}); } }; load(); const t=setInterval(load,60000); return ()=>{alive=false;clearInterval(t);}; },[isOwner]); // onLogout changes identity each render; deliberately left out
+  useEffect(()=>{ setAreaInfo({users:{label:"Users"},invites:{label:"Invitations"},plans:{label:"Plans and upgrade requests"},news:{label:"What's new posts"},vault:{label:"Data Vault"},support:{label:"Support inbox"},activity:{label:"Activity log"},orgs:{label:"Organisations"}}); },[]);
+  useEffect(()=>{ if(!isOwner) return; let alive=true; const poll=async()=>{ try{ const r=await US.approvals("pending"); if(alive) setPendingApprovals((r.items||[]).length); }catch(e){} try{ const o=await US.adminOrgs(); if(alive) setPendingOrgs((o.orgs||[]).filter(x=>x.status==="pending").length); }catch(e){} }; poll(); const t=setInterval(poll,20000); return ()=>{alive=false;clearInterval(t);}; },[isOwner]);
+  const can=useCallback((area,lvl="view")=>isOwner||({view:1,edit:2,publish:3}[perms[area]]||0)>=({view:1,edit:2,publish:3}[lvl]),[isOwner,perms]);
   const T=useMemo(()=>({...applyTheme(user.settings?.theme||"dark")}), [user.settings?.theme]);
   const isMobile=useIsMobile();
   const [sidebarOpen,setSidebarOpen]=useState(false);
   const [tab,setTab]=useState("overview");
   const [supportUnread,setSupportUnread]=useState(0);
-  useEffect(()=>{ let alive=true; const poll=async()=>{ const r=await US.supportThreads(); if(alive&&Array.isArray(r)) setSupportUnread(r.reduce((a,t)=>a+(t.unread||0),0)); };
-    poll(); const t=setInterval(poll,30000); return ()=>{ alive=false; clearInterval(t); }; },[]);
+  useEffect(()=>{ if(!can("support")) return; let alive=true; const poll=async()=>{ const r=await US.supportThreads(); if(alive&&Array.isArray(r)) setSupportUnread(r.reduce((a,t)=>a+(t.unread||0),0)); };
+    poll(); const t=setInterval(poll,30000); return ()=>{ alive=false; clearInterval(t); }; },[can]);
   const [showUserMenu,setShowUserMenu]=useState(false);
   const [sourceStatuses,setSourceStatuses]=useState([{name:'World Bank',short:'WB',url:'https://api.worldbank.org/v2/country/GH/indicator/NY.GDP.MKTP.CD?format=json',status:'live',latency:'—',uptime:'99.9%',color:C.blue},{name:'IMF DataMapper',short:'IMF',url:'https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH/GHA',status:'live',latency:'—',uptime:'99.4%',color:C.teal},{name:'FRED',short:'FRED',url:null,status:'key-required',latency:'—',uptime:'99.8%',color:C.red},{name:'WHO GHO',short:'WHO',url:'https://ghoapi.azureedge.net/api/WHOSIS_000001?$top=1',status:'live',latency:'—',uptime:'98.7%',color:C.purple},{name:'Bank of Ghana',short:'BoG',url:null,status:'proxied',latency:'—',uptime:'99.9%',color:C.gold},{name:'BIS',short:'BIS',url:null,status:'proxied',latency:'—',uptime:'99.5%',color:C.cyan},{name:'UNCTAD',short:'UNCTAD',url:null,status:'proxied',latency:'—',uptime:'99.2%',color:C.orange},{name:'ILO',short:'ILO',url:null,status:'proxied',latency:'—',uptime:'99.1%',color:C.cyan},{name:'UNESCO',short:'UIS',url:null,status:'proxied',latency:'—',uptime:'98.9%',color:C.orange},{name:'UN Environment',short:'ENV',url:null,status:'proxied',latency:'—',uptime:'99.0%',color:C.teal}]);
   const [users,setUsers]=useState([]);
@@ -197,12 +212,13 @@ function AdminPanel({user, onLogout}) {
 
   const refresh=useCallback(async()=>{
     try {
-      const [all,log,reqs]=await Promise.all([US.getAll(),US.getLog(),US.getRequests()]);
+      const none=async()=>[]; // deputies load only the areas they were given, so nothing is requested that would be refused
+      const [all,log,reqs]=await Promise.all([can("users")||can("plans")||can("orgs")?US.getAll():none(),can("activity")?US.getLog():none(),can("plans")?US.getRequests():none()]);
       setUsers(all||[]);
       setActivity(log||[]);
       setRequests(reqs||[]);
     } catch(e){ console.error('Refresh error:',e); }
-  },[]);
+  },[can]);
 
   useEffect(()=>{
     refresh();
@@ -216,12 +232,14 @@ function AdminPanel({user, onLogout}) {
     };
   },[refresh]);
 
-  const notify=(msg,type="success")=>{setNotif({msg,type});setTimeout(()=>setNotif(null),3500);};
+  const notify=useCallback((msg,type="success")=>{setNotif({msg,type});setTimeout(()=>setNotif(null),type==="queued"?5000:3500);},[]);
+  useEffect(()=>{ const q=()=>notify("Sent to the owner for approval. It goes live once approved.","queued"); const d=e=>notify(e.detail||"Not allowed.","error");
+    window.addEventListener("ecoscope-queued",q); window.addEventListener("ecoscope-denied",d); return ()=>{ window.removeEventListener("ecoscope-queued",q); window.removeEventListener("ecoscope-denied",d); }; },[notify]);
 
   const changePlan=async(username,plan,status='active')=>{
-    await US.setPlan(username,plan,status);
+    const r=await US.setPlan(username,plan,status);
     await refresh();
-    notify(`${username} → ${plan} (${status})`);
+    if(r&&r.error) notify(r.error,"error"); else if(!(r&&r.queued)) notify(`${username} → ${(PLANS[plan]||{}).name||plan} (${status})`);
   };
 
   const pingSource=async(idx)=>{
@@ -255,16 +273,21 @@ function AdminPanel({user, onLogout}) {
 
   const pendingReqs=requests.filter(r=>r.status==="pending").length;
   const navItems=[
-    {id:"overview",icon:"◈",label:"Overview"},
-    {id:"users",icon:<Ico n="users"/>,label:"User Management"},
-    {id:"subscriptions",icon:"⬡",label:"Subscriptions"},
-    {id:"sources",icon:<Ico n="globe"/>,label:"Data Sources"},
-    {id:"vault",icon:"◆",label:"Data Vault"},
-    {id:"apikeys",icon:<Ico n="key"/>,label:"API Keys"},
-    {id:"support",icon:<Ico n="message"/>,label:"Support inbox",badge:supportUnread},
-    {id:"activity",icon:<Ico n="clipboard"/>,label:"Activity Log"},
-    {id:"config",icon:<Ico n="settings"/>,label:"System Config"},
-  ];
+    {id:"overview",icon:"◈",label:"Overview",ok:isOwner||can("users")||can("plans")||can("activity")},
+    {id:"users",icon:<Ico n="users"/>,label:"User Management",ok:can("users")||can("invites","edit")},
+    {id:"subscriptions",icon:"⬡",label:"Subscriptions",ok:can("plans")},
+    {id:"orgs",icon:<Ico n="building"/>,label:"Organisations",badge:isOwner?pendingOrgs:0,ok:can("orgs")},
+    {id:"sources",icon:<Ico n="globe"/>,label:"Data Sources",ok:isOwner},
+    {id:"vault",icon:"◆",label:"Data Vault",ok:can("vault")},
+    {id:"apikeys",icon:<Ico n="key"/>,label:"API Keys",ok:isOwner},
+    {id:"support",icon:<Ico n="message"/>,label:"Support inbox",badge:supportUnread,ok:can("support")},
+    {id:"activity",icon:<Ico n="clipboard"/>,label:"Activity Log",ok:can("activity")},
+    {id:"approvals",icon:<Ico n="inbox"/>,label:isOwner?"Approvals":"My requests",badge:isOwner?pendingApprovals:0,ok:true},
+    {id:"deputies",icon:<Ico n="lock"/>,label:"Deputies",ok:isOwner},
+    {id:"config",icon:<Ico n="settings"/>,label:"System Config",ok:isOwner},
+  ].filter(n=>n.ok);
+  const tabOk=navItems.some(n=>n.id===tab);
+  useEffect(()=>{ if(!tabOk&&navItems[0]) setTab(navItems[0].id); },[tabOk,navItems]);
 
 
   const statusBadge=(s)=>{
@@ -274,7 +297,7 @@ function AdminPanel({user, onLogout}) {
   };
 
   return (
-    <div style={{background:C.bg,minHeight:"100vh",fontFamily:C.font,color:C.text,display:"flex",flexDirection:"column",height:"100vh",overflow:"hidden"}}>
+    <div style={{background:C.bg,minHeight:vh(100),fontFamily:C.font,color:C.text,display:"flex",flexDirection:"column",height:vh(100),overflow:"hidden"}}>
 
       {/* NOTIFICATION */}
       {notif&&(
@@ -287,7 +310,7 @@ function AdminPanel({user, onLogout}) {
       <header style={{background:"rgba(20,26,48,0.55)",borderBottom:`1px solid ${C.border}`,padding:isMobile?"10px 12px":"10px 20px",display:"flex",alignItems:"center",justifyContent:"space-between",flexShrink:0,zIndex:20,gap:8}}>
         <div style={{display:"flex",alignItems:"center",gap:isMobile?8:12}}>
           {isMobile&&<button onClick={()=>setSidebarOpen(o=>!o)} style={{background:C.gold,border:"none",cursor:"pointer",padding:9,borderRadius:6,display:"flex",flexDirection:"column",gap:4,flexShrink:0}}><span style={{display:"block",width:18,height:2,background:C.onGold,borderRadius:2}}/><span style={{display:"block",width:18,height:2,background:C.onGold,borderRadius:2}}/><span style={{display:"block",width:18,height:2,background:C.onGold,borderRadius:2}}/></button>}
-          <div style={{width:32,height:32,background:`${C.gold}`,borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",fontSize:15,color:C.onGold,fontWeight:700}}>◈</div>
+          <Logo size={32}/>
           <div>
             <div style={{fontSize:15,fontWeight:700,letterSpacing:"-0.3px",lineHeight:1}}>EcoScope</div>
             <div style={{fontSize:10,color:C.dim,fontFamily:C.mono,letterSpacing:"0.08em"}}>GLOBAL ECONOMIC INTELLIGENCE</div>
@@ -295,7 +318,7 @@ function AdminPanel({user, onLogout}) {
           <div style={{width:1,height:28,background:C.border,margin:"0 6px"}}/>
           <div style={{background:`${C.gold}18`,border:`1px solid ${C.gold}55`,borderRadius:6,padding:"3px 10px",display:"flex",alignItems:"center",gap:5}}>
             <span style={{fontSize:10,color:C.gold}}>⬡</span>
-            <span style={{color:C.gold,fontSize:11,fontFamily:C.mono,fontWeight:700,letterSpacing:"0.1em"}}>ADMIN PANEL</span>
+            <span style={{color:C.gold,fontSize:11,fontFamily:C.mono,fontWeight:700,letterSpacing:"0.1em"}}>{isOwner?"ADMIN PANEL":"DEPUTY ADMIN"}</span>
           </div>
         </div>
         <div style={{display:"flex",alignItems:"center",gap:8}}>
@@ -305,7 +328,7 @@ function AdminPanel({user, onLogout}) {
             <span style={{color:C.dim}}>·</span>
             <span style={{color:C.mid}}>{totalQueries} queries today</span>
           </div>}
-          <NewsButton username={user.username} canPost compact={isMobile}/>
+          <NewsButton username={user.username} canPost={can("news","edit")} compact={isMobile}/>
           <div style={{position:"relative"}}>
             <button onClick={()=>setShowUserMenu(v=>!v)} style={{display:"flex",alignItems:"center",gap:8,background:C.card,border:`1px solid ${showUserMenu?C.gold:C.border}`,borderRadius:6,padding:"5px 14px 5px 6px",cursor:"pointer",transition:"border-color .15s"}}>
               <div style={{width:26,height:26,borderRadius:"50%",background:user.avatarColor||C.gold,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,color:"#0b0e14"}}>{user.initials||"A"}</div>
@@ -319,21 +342,28 @@ function AdminPanel({user, onLogout}) {
                     <div style={{width:34,height:34,borderRadius:"50%",background:user.avatarColor||C.gold,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,color:"#0b0e14"}}>{user.initials||"A"}</div>
                     <div><div style={{color:C.text,fontSize:12,fontWeight:700}}>{user.username}</div><div style={{color:C.mid,fontSize:11,fontFamily:C.mono}}>{user.email||"admin@ecoscope.app"}</div></div>
                   </div>
-                  <div style={{background:`${C.gold}18`,border:`1px solid ${C.gold}44`,borderRadius:5,padding:"3px 9px",display:"inline-block"}}><span style={{color:C.gold,fontSize:10,fontFamily:C.mono,fontWeight:700}}>⬡ ADMINISTRATOR</span></div>
+                  <div style={{background:`${C.gold}18`,border:`1px solid ${C.gold}44`,borderRadius:5,padding:"3px 9px",display:"inline-block"}}><span style={{color:C.gold,fontSize:10,fontFamily:C.mono,fontWeight:700}}>⬡ {isOwner?"ADMINISTRATOR":"DEPUTY ADMINISTRATOR"}</span></div>
                 </div>
-                {[
+                {(isOwner?[
                   {icon:"⬡",label:"Admin Home",action:()=>{setTab("overview");setShowUserMenu(false);},special:true},
                   null,
                   {icon:<Ico n="settings"/>,label:"System Config",action:()=>{setTab("config");setShowUserMenu(false);}},
                   {icon:<Ico n="users"/>,label:"User Management",action:()=>{setTab("users");setShowUserMenu(false);}},
+                  {icon:<Ico n="lock"/>,label:"Deputies",action:()=>{setTab("deputies");setShowUserMenu(false);}},
+                  {icon:<Ico n="inbox"/>,label:`Approvals${pendingApprovals?` (${pendingApprovals})`:""}`,action:()=>{setTab("approvals");setShowUserMenu(false);}},
                   {icon:<Ico n="globe"/>,label:"Data Sources",action:()=>{setTab("sources");setShowUserMenu(false);}},
                   {icon:<Ico n="message"/>,label:`Support inbox${supportUnread?` (${supportUnread})`:""}`,action:()=>{setTab("support");setShowUserMenu(false);}},
                   null,
-                  {icon:<Ico n="globe"/>,label:"IESGI console (versions, API, partners)",action:()=>{openIesgi("/data/admin");setShowUserMenu(false);}},
-                  {icon:<Ico n="clipboard"/>,label:"IESGI public portal",action:()=>{openIesgi("/data");setShowUserMenu(false);}},
+                  {icon:<Ico n="globe"/>,label:"IESGDI console (versions, API, partners)",action:()=>{openIesgi("/data/admin");setShowUserMenu(false);}},
+                  {icon:<Ico n="clipboard"/>,label:"IESGDI public portal",action:()=>{openIesgi("/data");setShowUserMenu(false);}},
                   null,
                   {icon:"←",label:"Sign Out",action:onLogout,danger:true},
-                ].map((item,i)=>item===null
+                ]:[
+                  {icon:<Ico n="inbox"/>,label:"My requests",action:()=>{setTab("approvals");setShowUserMenu(false);},special:true},
+                  {icon:<Ico n="chart"/>,label:"Open my workspace",action:()=>{try{sessionStorage.setItem("eco_deputy_ws","1");}catch(e){} window.location.reload();}},
+                  null,
+                  {icon:"←",label:"Sign Out",action:onLogout,danger:true},
+                ]).map((item,i)=>item===null
                   ?<div key={i} style={{height:1,background:C.border,margin:"4px 6px"}}/>
                   :<button key={i} onClick={item.action} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"9px 14px",borderRadius:6,border:"none",background:item.special?`${C.gold}12`:"transparent",cursor:"pointer",textAlign:"left",color:item.danger?C.red:item.special?C.gold:C.text}}>
                     <span style={{fontSize:13,width:18,textAlign:"center"}}>{item.icon}</span>
@@ -362,9 +392,9 @@ function AdminPanel({user, onLogout}) {
             </button>
           ))}
           <div style={{flex:1}}/>
-          <button onClick={()=>setTab("overview")} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 14px",borderRadius:6,border:`1px solid ${C.border}`,background:"transparent",cursor:"pointer",textAlign:"left",marginTop:8}}>
+          <button onClick={()=>setTab(navItems[0]?.id||"approvals")} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 14px",borderRadius:6,border:`1px solid ${C.border}`,background:"transparent",cursor:"pointer",textAlign:"left",marginTop:8}}>
             <span style={{fontSize:13}}>◫</span>
-            <span style={{color:C.mid,fontSize:11,fontFamily:C.mono}}>v2.0 · Admin</span>
+            <span style={{color:C.mid,fontSize:11,fontFamily:C.mono}}>v2.0 · {isOwner?"Owner":"Deputy"}</span>
           </button>
         </nav>
 
@@ -436,13 +466,13 @@ function AdminPanel({user, onLogout}) {
             <>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                 <div><h2 style={{margin:0,fontSize:16,fontWeight:700,color:C.text}}><Ico n="users"/> User Management</h2><p style={{margin:"3px 0 0",color:C.mid,fontSize:11,fontFamily:C.mono}}>{users.length} users · Real accounts</p></div>
-                <button onClick={()=>setShowInvite(true)} style={{background:C.gold,color:C.onGold,border:"none",borderRadius:6,padding:"9px 18px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:C.font}}>+ Invite User</button>
+                {can("invites","edit")&&<button onClick={()=>setShowInvite(true)} style={{background:C.gold,color:C.onGold,border:"none",borderRadius:6,padding:"9px 18px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:C.font}}>+ Invite User</button>}
               </div>
               {/* Filters */}
               <div style={{display:"flex",gap:8,alignItems:"center"}}>
                 <input value={userSearch} onChange={e=>setUserSearch(e.target.value)} placeholder="Search users..." style={{...inp,width:240,fontSize:12,padding:"8px 12px"}}/>
                 <div style={{display:"flex",gap:5}}>
-                  {["all","admin","analyst","user"].map(r=>(
+                  {["all","admin","deputy","analyst","user"].map(r=>(
                     <button key={r} onClick={()=>setRoleFilter(r)} style={{...pill(roleFilter===r),textTransform:"capitalize",padding:"5px 12px",fontSize:11}}>{r}</button>
                   ))}
                 </div>
@@ -468,7 +498,7 @@ function AdminPanel({user, onLogout}) {
                         </td>
                         <td style={{padding:"10px 14px",color:C.mid}}>{u.email}</td>
                         <td style={{padding:"10px 14px"}}>
-                          <span style={{background:u.role==="admin"?`${C.gold}20`:u.role==="analyst"?`${C.teal}20`:`${C.blue}20`,color:u.role==="admin"?C.gold:u.role==="analyst"?C.teal:C.blue,borderRadius:5,padding:"2px 8px",fontSize:10,fontWeight:700,textTransform:"uppercase"}}>{u.role}</span>
+                          <span style={{background:u.role==="admin"?`${C.gold}20`:u.role==="deputy"?`${C.purple}20`:u.role==="analyst"?`${C.teal}20`:`${C.blue}20`,color:u.role==="admin"?C.gold:u.role==="deputy"?C.purple:u.role==="analyst"?C.teal:C.blue,borderRadius:5,padding:"2px 8px",fontSize:10,fontWeight:700,textTransform:"uppercase"}}>{u.role}</span>
                         </td>
                         <td style={{padding:"10px 14px"}}><span style={{color:u.planStatus==="active"?C.teal:u.planStatus==="suspended"?C.red:C.blue,fontSize:10}}>● {u.planStatus}</span></td>
                         <td style={{padding:"10px 14px",color:C.mid}}>{u.createdAt?u.createdAt.slice(0,10):"—"}</td>
@@ -482,8 +512,8 @@ function AdminPanel({user, onLogout}) {
                         </td>
                         <td style={{padding:"10px 14px"}}>
                           <div style={{display:"flex",gap:4}}>
-                            <button onClick={e=>{e.stopPropagation();setEditUser(u);}} style={{background:`${C.blue}18`,border:`1px solid ${C.blue}44`,borderRadius:5,padding:"4px 9px",color:C.blue,fontSize:10,cursor:"pointer"}}><Ico n="pencil"/> Edit</button>
-                            {u.role!=="admin"&&<button onClick={e=>{e.stopPropagation();setConfirmDelete(u);}} style={{background:`${C.red}18`,border:`1px solid ${C.red}44`,borderRadius:5,padding:"4px 9px",color:C.red,fontSize:10,cursor:"pointer"}}><Ico n="trash"/> Delete</button>}
+                            {(isOwner||(can("users","edit")&&u.role!=="admin"&&u.role!=="deputy"))&&<button onClick={e=>{e.stopPropagation();setEditUser(u);}} style={{background:`${C.blue}18`,border:`1px solid ${C.blue}44`,borderRadius:5,padding:"4px 9px",color:C.blue,fontSize:10,cursor:"pointer"}}><Ico n="pencil"/> Edit</button>}
+                            {isOwner&&u.role!=="admin"&&<button onClick={e=>{e.stopPropagation();setConfirmDelete(u);}} style={{background:`${C.red}18`,border:`1px solid ${C.red}44`,borderRadius:5,padding:"4px 9px",color:C.red,fontSize:10,cursor:"pointer"}}><Ico n="trash"/> Delete</button>}
                           </div>
                         </td>
                       </tr>
@@ -511,15 +541,15 @@ function AdminPanel({user, onLogout}) {
           {tab==="subscriptions"&&(
             <>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                <div><h2 style={{margin:0,fontSize:16,fontWeight:700,color:C.text}}>⬡ Subscription Management</h2><p style={{margin:"3px 0 0",color:C.mid,fontSize:11,fontFamily:C.mono}}>User plans, revenue and billing</p></div>
+                <div><h2 style={{margin:0,fontSize:16,fontWeight:700,color:C.text}}>⬡ Subscription Management</h2><p style={{margin:"3px 0 0",color:C.mid,fontSize:11,fontFamily:C.mono}}>Free, Pro and Premium plans{!isOwner?" · your plan changes go to the owner for approval":""}</p></div>
               </div>
               {/* Revenue KPIs */}
               <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:12}}>
                 {[
-                  {icon:<Ico n="dollar"/>,label:"MRR",val:`$${(users.filter(u=>u.plan==="pro"&&u.planStatus==="active").length*9.99).toFixed(2)}`,sub:"monthly recurring",col:C.teal},
-                  {icon:"⬡",label:"Pro Users",val:users.filter(u=>u.plan==="pro"&&u.planStatus==="active").length,sub:"active subscriptions",col:C.gold},
-                  {icon:<Ico n="building"/>,label:"Enterprise",val:users.filter(u=>u.plan==="enterprise").length,sub:"accounts",col:C.purple},
-                  {icon:<Ico n="user"/>,label:"Free Tier",val:users.filter(u=>u.plan==="free").length,sub:"users",col:C.mid},
+                  {icon:<Ico n="arrowup"/>,label:"Upgrade requests",val:requests.filter(r=>r.status==="pending").length,sub:"waiting",col:C.teal},
+                  {icon:"⬡",label:"Pro",val:users.filter(u=>u.plan==="pro"&&u.planStatus==="active").length,sub:"active individuals",col:C.gold},
+                  {icon:<Ico n="building"/>,label:"Premium",val:users.filter(u=>u.plan==="premium"||u.plan==="enterprise").length,sub:"organisation accounts",col:C.purple},
+                  {icon:<Ico n="user"/>,label:"Free",val:users.filter(u=>(u.plan||"free")==="free").length,sub:"users",col:C.mid},
                 ].map((k,i)=>(
                   <div key={i} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:8,padding:"14px 16px"}}>
                     <div style={{fontSize:20,marginBottom:8}}>{k.icon}</div>
@@ -534,26 +564,25 @@ function AdminPanel({user, onLogout}) {
                 <table style={{width:"100%",borderCollapse:"collapse",fontFamily:C.mono,fontSize:11}}>
                   <thead>
                     <tr style={{background:C.surface}}>
-                      {["User","Plan","Status","Since","Expires","Revenue/mo","Actions"].map(h=>(
+                      {["User","Plan","Status","Since","Last sign-in","Actions"].map(h=>(
                         <th key={h} style={{color:C.dim,padding:"11px 14px",fontWeight:500,textAlign:"left",fontSize:10,textTransform:"uppercase",letterSpacing:"0.1em",borderBottom:`1px solid ${C.border}`}}>{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {users.map((u,i)=>{ const s={user:u.username,email:u.email,plan:u.plan,status:u.planStatus,since:u.createdAt?u.createdAt.slice(0,10):"—",lastLogin:u.lastLogin?new Date(u.lastLogin).toLocaleString():"Never",revenue:u.plan==="pro"?9.99:0};
-                      const pl=PLANS[s.plan]||PLANS.free;
+                    {users.map((u,i)=>{ const s={user:u.username,email:u.email,plan:u.plan,status:u.planStatus,since:u.createdAt?u.createdAt.slice(0,10):"—",lastLogin:u.lastLogin?new Date(u.lastLogin).toLocaleString():"Never",};
+                      const pl=PLANS[s.plan==="enterprise"?"premium":s.plan]||PLANS.free;
                       return(
                         <tr key={i} style={{background:i%2?`${C.surface}55`:"transparent"}}>
                           <td style={{padding:"9px 14px",color:C.gold,fontWeight:600}}>{s.user}</td>
                           <td style={{padding:"9px 14px"}}><span style={{background:`${pl.color}20`,color:ink(pl.color),borderRadius:5,padding:"2px 8px",fontSize:10,fontWeight:700}}>{pl.badge}</span></td>
                           <td style={{padding:"9px 14px"}}><span style={{color:s.status==="active"?C.teal:C.red,fontSize:10}}>● {s.status}</span></td>
                           <td style={{padding:"9px 14px",color:C.mid}}>{s.since}</td>
-                          <td style={{padding:"9px 14px",color:C.mid}}>{s.expires||"—"}</td>
-                          <td style={{padding:"9px 14px",color:s.revenue>0?C.teal:C.dim,fontWeight:s.revenue>0?600:400}}>{s.revenue>0?`$${s.revenue.toFixed(2)}`:"Free"}</td>
+                          <td style={{padding:"9px 14px",color:C.mid}}>{s.lastLogin}</td>
                           <td style={{padding:"9px 14px"}}>
                             <div style={{display:"flex",gap:5}}>
-                              {s.plan!=="enterprise"&&s.plan!=="pro"&&<button onClick={()=>{changePlan(u.username,'pro');}} style={{background:`${C.gold}18`,border:`1px solid ${C.gold}44`,borderRadius:5,padding:"3px 8px",color:C.gold,fontSize:10,cursor:"pointer"}}>→ Pro</button>}
-                              
+                              {u.role!=="admin"&&u.role!=="deputy"&&can("plans","edit")&&["free","pro","premium"].filter(k=>k!==(s.plan==="enterprise"?"premium":s.plan||"free")).map(k=>(
+                                <button key={k} onClick={()=>{ if(window.confirm(`Move ${u.username} to ${PLANS[k].name}?`)) changePlan(u.username,k); }} style={{background:`${PLANS[k].color}18`,border:`1px solid ${PLANS[k].color}44`,borderRadius:5,padding:"3px 8px",color:ink(PLANS[k].color),fontSize:10,cursor:"pointer"}}>→ {PLANS[k].name}</button>))}
                             </div>
                           </td>
                         </tr>
@@ -724,6 +753,9 @@ function AdminPanel({user, onLogout}) {
 
           {/* ── CONFIG ── */}
           {tab==="vault"&&<AdminVault users={users} notify={notify}/>}
+          {tab==="deputies"&&isOwner&&<DeputiesTab users={users} notify={notify}/>}
+          {tab==="approvals"&&(isOwner?<ApprovalsTab notify={notify} onCount={setPendingApprovals}/>:<MyRequestsTab perms={perms} areas={areaInfo}/>)}
+          {tab==="orgs"&&can("orgs")&&<AdminOrgsTab notify={notify} canEdit={can("orgs","edit")}/>}
           {tab==="config"&&(
             <>
               <div><h2 style={{margin:0,fontSize:16,fontWeight:700,color:C.text}}><Ico n="settings"/> System Configuration</h2><p style={{margin:"3px 0 0",color:C.mid,fontSize:11,fontFamily:C.mono}}>Platform-wide settings — admin only</p></div>
@@ -788,10 +820,10 @@ function AdminPanel({user, onLogout}) {
       <style>{globalCSS()}</style>
 
       {/* Invite Modal */}
-      {showInvite&&<InviteModal onClose={()=>setShowInvite(false)} onDone={()=>{refresh();notify("User invited successfully");}}/>}
+      {showInvite&&<InviteModal deputy={!isOwner} onClose={()=>setShowInvite(false)} onDone={()=>{refresh();notify("User invited successfully");}}/>}
 
       {/* Edit User Modal */}
-      {editUser&&<EditUserModal user={editUser} onClose={()=>setEditUser(null)} onSave={()=>{refresh();notify(`${editUser.username} updated`);setEditUser(null);}}/>}
+      {editUser&&<EditUserModal user={editUser} deputy={!isOwner} onClose={()=>setEditUser(null)} onSave={(queued)=>{refresh();if(!queued) notify(`${editUser.username} updated`);setEditUser(null);}}/>}
 
       {/* Confirm Delete */}
       {confirmDelete&&(

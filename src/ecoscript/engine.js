@@ -635,7 +635,7 @@ const fxRunCore = (table, text, opts = {}) => {
   const findCol = (nm) => headers.find(h => h === nm) || headers.find(h => h.toLowerCase() === nm.toLowerCase()) || headers.find(h => h.toLowerCase().replace(/[^a-z0-9]/g, "") === nm.toLowerCase().replace(/[^a-z0-9]/g, ""));
   // state handed to the Stata-style to_ commands (wb_stata.js)
   const est = { models: [], last: null, scalars: {}, lastG: 0 };
-  const S = { get headers() { return headers; }, cols, get n() { return n; }, get unit() { return unitC && cols[unitC] ? unitC : ""; }, findCol, groups: () => groups, est,
+  const S = { tier: opts.tier || "pro", get headers() { return headers; }, cols, get n() { return n; }, get unit() { return unitC && cols[unitC] ? unitC : ""; }, findCol, groups: () => groups, est,
     evalExpr: (expr) => { let e = String(expr).replace(/^=\s*/, ""); const tmp = [];
       // stored results: r(mean) after to_sum, e(r2) after a model, scalar(name) from to_scalar
       e = e.replace(/\b(r|e)\((\w+)\)|\bscalar\((\w+)\)/g, (all, kind, k, sc) => { if (sc) { if (!(sc in est.scalars)) throw new Error(`No scalar called ${sc}. Make it with  to_scalar ${sc} = ...`); return `(${est.scalars[sc]})`; }
@@ -822,8 +822,12 @@ const stWrapNames = (txt, names) => { const odd = names.filter(h => h && /[^A-Za
     const prev = txt[i - 1] || ""; let hit = -1; if (!/[A-Za-z0-9_]/.test(prev)) for (let k = 0; k < odd.length; k++) { if (low.startsWith(oddL[k], i) && !/[A-Za-z0-9_]/.test(txt[i + odd[k].length] || "")) { hit = k; break; } }
     if (hit >= 0) { out += "[" + odd[hit] + "]"; i += odd[hit].length; } else { out += c; i++; } }
   return out; };
+// commands that need the Pro plan (everything else in EcoScript is free)
+const ST_PRO = new Set(["xtreg", "reghdfe", "logit", "probit", "ivreg", "poisson", "anova", "test", "margins", "lincom", "estat", "vif", "estimates", "esttab", "coefplot", "bootstrap", "binscatter", "reshape", "merge", "append", "xtset", "tsset", "xtdescribe", "xtsum", "xtline", "kdensity", "heatmap", "surface", "vioplot", "ranksum", "ksmirnov", "prtest"]);
 const stRun = (name, rest, S, line) => {
-  const cmd = ST_CMDS[name] ? name : ST_ALIAS[name] || null; if (!cmd || !ST_CMDS[cmd]) { const close = Object.keys(ST_CMDS).find(k => k.startsWith(name.slice(0, 2))); throw new Error(`Unknown command to_${name}.${close ? ` Did you mean to_${close}?` : ""} Type to_help to see them all.`); }
+  const cmd = ST_CMDS[name] ? name : ST_ALIAS[name] || null;
+  if (cmd && S.tier === "free" && ST_PRO.has(cmd)) throw new Error(`to_${cmd} is part of the Pro plan. On Free you can use descriptive statistics, tables, correlations, OLS regression (to_reg), data commands and basic graphs. Ask for Pro in Settings → Subscription.`);
+  if (!cmd || !ST_CMDS[cmd]) { const close = Object.keys(ST_CMDS).find(k => k.startsWith(name.slice(0, 2))); throw new Error(`Unknown command to_${name}.${close ? ` Did you mean to_${close}?` : ""} Type to_help to see them all.`); }
   rest = stWrapNames(rest, S.headers); const P = stParse(rest); const O = P.opts; const out = { line, cmd, title: `to_${cmd} ${rest}`.trim(), blocks: [] }; const add = (b) => out.blocks.push(b);
   const n = S.n; const H = () => S.headers;
   const col = (nm) => { const h = S.findCol(stUnq(nm)); if (!h) throw new Error(`No column called "${stUnq(nm)}".`); return h; };
@@ -1634,4 +1638,4 @@ const wxChartPng = (el, scale = 2) => new Promise((res) => { if (!el) return res
   img.onerror = () => res(null); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(sv.svg); });
 const wxDataUrlBytes = (url) => { const b = atob(url.split(",")[1]); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
 
-export { CE_ERRS, FX_ALIAS, FX_COMMANDS, FX_FUNCS, ST_CMDS, ST_GROUPS, ceAddr, ceColName, ceCycleRef, ceDeps, ceErrOf, ceEval, ceScan, ceSeries, ceShift, ceShow, fxEval, fxParse, fxRowNames, fxRunAsync, fxWrapCols, pdfCleanNumber, pdfFindTables, pdfLinesAsRows, stTexEsc, stTexKv, stTexTable, wbMammoth, wbOcrPage, wbPageWords, wbPdfjs, wbSheetTable, wbXlsx, wxChartPng, wxChartSvg, wxDataUrlBytes, wxIsNum, wxSave, wxSlug, wxXmlEsc, wxZip };
+export { ST_PRO, CE_ERRS, FX_ALIAS, FX_COMMANDS, FX_FUNCS, ST_CMDS, ST_GROUPS, ceAddr, ceColName, ceCycleRef, ceDeps, ceErrOf, ceEval, ceScan, ceSeries, ceShift, ceShow, fxEval, fxParse, fxRowNames, fxRunAsync, fxWrapCols, pdfCleanNumber, pdfFindTables, pdfLinesAsRows, stTexEsc, stTexKv, stTexTable, wbMammoth, wbOcrPage, wbPageWords, wbPdfjs, wbSheetTable, wbXlsx, wxChartPng, wxChartSvg, wxDataUrlBytes, wxIsNum, wxSave, wxSlug, wxXmlEsc, wxZip };

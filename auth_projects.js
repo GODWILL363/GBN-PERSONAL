@@ -25,7 +25,7 @@ module.exports = function registerAuthProjects(app, { sbFetch, mail }) {
 
   // ── 1. Attach a token to successful sign-in / registration responses ──
   app.use((req, res, next) => {
-    if (req.method === "POST" && (req.path === "/api/auth/login" || req.path === "/api/auth/register" || req.path === "/api/auth/accept-invite" || req.path === "/api/auth/reset")) {
+    if (req.method === "POST" && (req.path === "/api/auth/login" || req.path === "/api/auth/register" || req.path === "/api/auth/accept-invite" || req.path === "/api/auth/reset" || req.path === "/api/org/signup")) {
       const json = res.json.bind(res);
       res.json = (body) => { if (res.statusCode < 300 && body && body.user && body.user.username) body.token = issue(body.user); return json(body); };
     }
@@ -40,20 +40,24 @@ module.exports = function registerAuthProjects(app, { sbFetch, mail }) {
   // ── 2. Who is calling? The token proves identity; role and status are re-read from the database (cached 60 s),
   //       so a demoted admin, a suspended or a deleted account loses access within a minute, not after 30 days ──
   const LIVE = new Map(); const LIVE_TTL = 60000;
+  let PERMS_COL = true; // false until supabase_upgrade_5.sql adds ecoscope_users.admin_perms
   const liveUser = async (username) => { const hit = LIVE.get(username); if (hit && Date.now() - hit.t < LIVE_TTL) return hit.u;
-    const r = await sbFetch("GET", "ecoscope_users", null, `?username=eq.${encodeURIComponent(username)}&select=username,role,plan_status`);
+    let r = await sbFetch("GET", "ecoscope_users", null, `?username=eq.${encodeURIComponent(username)}&select=username,role,plan_status${PERMS_COL ? ",admin_perms,account_type,org_id,org_access" : ""}`);
+    if (!Array.isArray(r) && PERMS_COL) { PERMS_COL = false; r = await sbFetch("GET", "ecoscope_users", null, `?username=eq.${encodeURIComponent(username)}&select=username,role,plan_status`); }
     if (!Array.isArray(r)) throw new Error("user store unavailable"); const u = r[0] || null;
     LIVE.set(username, { t: Date.now(), u }); if (LIVE.size > 5000) LIVE.delete(LIVE.keys().next().value); return u; };
   app.use(async (req, res, next) => {
     const h = req.headers.authorization || ""; const t = h.startsWith("Bearer ") ? h.slice(7) : null; const p = verify(t); req.auth = null;
-    if (p) { try { const u = await liveUser(p.u); if (u && u.plan_status !== "suspended") { const role = u.role || (u.username === "admin" ? "admin" : "user"); req.auth = { username: u.username, role, admin: role === "admin" }; } }
-      catch (e) { console.error("[auth] live check:", e.message); req.auth = { username: p.u, role: p.r, admin: p.r === "admin" }; } } // database unreachable: fall back to the signed token
+    if (p) { try { const u = await liveUser(p.u); if (u && u.plan_status !== "suspended") { const role = u.role || (u.username === "admin" ? "admin" : "user"); req.auth = { username: u.username, role, admin: role === "admin", deputy: role === "deputy", perms: role === "deputy" && u.admin_perms && typeof u.admin_perms === "object" ? u.admin_perms : {},
+          account: u.account_type || "individual", org_id: u.org_id || null, org_access: u.org_access && typeof u.org_access === "object" ? u.org_access : null }; } }
+      catch (e) { console.error("[auth] live check:", e.message); req.auth = { username: p.u, role: p.r, admin: p.r === "admin", deputy: false, perms: {} }; } } // a deputy gets no admin rights while the database is unreachable // database unreachable: fall back to the signed token
     next();
   });
   const forgetUser = (username) => LIVE.delete(username);
+  let deputyGate = null; const setDeputyGate = (fn) => { deputyGate = fn; };
 
   // ── 3. Route rules ──
-  const PUBLIC = [["POST", /^\/api\/auth\/(login|register|accept-invite|forgot|reset)$/], ["GET", /^\/api\/auth\/(invite\/[a-f0-9]{40}|reset\/[a-f0-9]{64})$/], ["GET", /^\/api\/health$/], ["GET", /^\/api\/proxy-data$/]];
+  const PUBLIC = [["POST", /^\/api\/auth\/(login|register|accept-invite|forgot|reset)$/], ["POST", /^\/api\/org\/signup$/], ["GET", /^\/api\/auth\/(invite\/[a-f0-9]{40}|reset\/[a-f0-9]{64})$/], ["GET", /^\/api\/health$/], ["GET", /^\/api\/proxy-data$/]];
   const ADMIN = [["GET", /^\/api\/users$/], ["DELETE", /^\/api\/users\/[^/]+$/], ["POST", /^\/api\/users\/invite$/], ["POST", /^\/api\/users\/[^/]+\/plan$/],
                  ["GET", /^\/api\/activity$/], ["GET", /^\/api\/requests$/], ["PATCH", /^\/api\/requests\/[^/]+$/], ["GET", /^\/api\/support\/threads$/], ["POST", /^\/api\/support\/status$/]];
   const deny = (res, code, msg, kind) => res.status(code).json({ error: msg, code: kind });
@@ -61,6 +65,8 @@ module.exports = function registerAuthProjects(app, { sbFetch, mail }) {
     const full = "/api" + req.path; const m = req.method;
     if (m === "OPTIONS" || PUBLIC.some(([mm, re]) => mm === m && re.test(full))) return next();
     if (!req.auth) return deny(res, 401, "Please sign in again.", "auth_required");
+    // deputies: each admin request is checked against the areas the owner granted (deputy_routes.js)
+    if (req.auth.role === "deputy") { if (!deputyGate) return deny(res, 503, "Deputy access is not available.", "forbidden"); if (await deputyGate(req, res)) return; }
     if (ADMIN.some(([mm, re]) => mm === m && re.test(full)) && !req.auth.admin) return deny(res, 403, "Administrator access only.", "forbidden");
     const me = req.auth.username;
     // an admin changing someone's role, plan or status takes effect at once
@@ -150,11 +156,12 @@ module.exports = function registerAuthProjects(app, { sbFetch, mail }) {
   //    chooses a username and password, and is signed in. Links expire after 14 days and work once. ──
   const INVITE_DAYS = 14;
   const invited = async (token) => { if (!/^[a-f0-9]{40}$/.test(String(token || ""))) return null;
-    const u = await one(`?invite_token=eq.${token}&plan_status=eq.invited&select=id,username,email,role,created_at`);
+    let u = await one(`?invite_token=eq.${token}&plan_status=eq.invited&select=id,username,email,role,created_at,org_id`); if (!u) u = await one(`?invite_token=eq.${token}&plan_status=eq.invited&select=id,username,email,role,created_at`); // before supabase_upgrade_5.sql
     if (!u || (u.created_at && Date.now() - new Date(u.created_at).getTime() > INVITE_DAYS * 864e5)) return null; return u; };
   app.get("/api/auth/invite/:token", async (req, res) => {
     try { const u = await invited(req.params.token); if (!u) return res.status(404).json({ error: "This invitation link is not valid or has expired. Ask the administrator for a new one." });
-      res.json({ email: u.email, role: u.role === "admin" ? "admin" : "user" }); } catch (e) { console.error("[invite] look up:", e.message); res.status(500).json({ error: "Could not check the invitation. Please try again." }); } });
+      let org = null; if (u.org_id) { try { const o = await sbFetch("GET", "ecoscope_orgs", null, `?id=eq.${enc(u.org_id)}&select=name`); org = Array.isArray(o) && o[0] ? o[0].name : null; } catch (e) { /* no org table */ } }
+      res.json({ email: u.email, role: u.role === "admin" ? "admin" : "user", org }); } catch (e) { console.error("[invite] look up:", e.message); res.status(500).json({ error: "Could not check the invitation. Please try again." }); } });
   app.post("/api/auth/accept-invite", async (req, res) => {
     try { const b = req.body || {}; const u = await invited(b.token); if (!u) return res.status(404).json({ error: "This invitation link is not valid or has expired. Ask the administrator for a new one." });
       const username = clean(b.username, 40), password = String(b.password || "");
@@ -266,7 +273,15 @@ module.exports = function registerAuthProjects(app, { sbFetch, mail }) {
   // ── 4. Current user (used by the dashboard to refresh the plan) ──
   app.get("/api/me", async (req, res) => {
     try { const r = await sbFetch("GET", "ecoscope_users", null, `?username=eq.${encodeURIComponent(req.auth.username)}&select=id,username,email,role,plan,plan_status,country,settings,created_at,last_login`);
-      if (!Array.isArray(r) || !r.length) return deny(res, 401, "Account not found. Please sign in again.", "auth_required"); res.json(r[0]);
+      if (!Array.isArray(r) || !r.length) return deny(res, 401, "Account not found. Please sign in again.", "auth_required"); const me = { ...r[0], admin_perms: req.auth.role === "deputy" ? req.auth.perms : undefined };
+      // organisation accounts: the organisation, its status and this member's role and feature access
+      if (req.auth.account && req.auth.account !== "individual" && req.auth.org_id) { me.account_type = req.auth.account; me.org_access = req.auth.org_access;
+        try { const os = await sbFetch("GET", "ecoscope_orgs", null, `?id=eq.${encodeURIComponent(req.auth.org_id)}&select=id,name,status,country,kind,team_size,seats,website,about,email,created_at`);
+          const ms = await sbFetch("GET", "ecoscope_org_members", null, `?org_id=eq.${encodeURIComponent(req.auth.org_id)}&username=eq.${encodeURIComponent(me.username)}&select=role`);
+          if (Array.isArray(os) && os[0]) { me.org = { ...os[0], my_role: req.auth.account === "org_owner" ? "owner" : (Array.isArray(ms) && ms[0] ? ms[0].role : "viewer") };
+            me.org_title = undefined; me.plan = os[0].status === "active" ? "organisation" : "free"; } } catch (e) { /* organisations not set up */ } }
+      else me.account_type = "individual";
+      res.json(me);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
@@ -365,6 +380,7 @@ module.exports = function registerAuthProjects(app, { sbFetch, mail }) {
       if (list.length && canManage(a)) { const us = await sbFetch("GET", "ecoscope_users", null, `?username=in.(${enc(list.map(x => `"${String(x.username).replace(/"/g, "")}"`).join(","))})&select=username,email,plan_status`) || []; const em = {}, pend = {}; (Array.isArray(us) ? us : []).forEach(x => { em[x.username] = x.email; pend[x.username] = x.plan_status === "invited"; }); list = list.map(x => ({ ...x, email: em[x.username] || null, pending: !!pend[x.username] })); }
       res.json({ owner: a.p.owner, role: a.role, members: list }); } catch (e) { fail(res, e); } });
   app.post("/api/projects/:id/members", async (req, res) => {
+    if (req.auth.account === "org_member" && req.auth.org_access && req.auth.org_access.share === false) return res.status(403).json({ error: "Your organisation has not given you access to sharing projects. Ask an organisation admin." });
     try { const a = await access(req, req.params.id); if (!a) return deny(res, 404, "Project not found.", "not_found");
       if (!canManage(a)) return deny(res, 403, "Only the owner can share this project.", "forbidden");
       const role = ROLES.includes(req.body?.role) ? req.body.role : "viewer"; const who = clean(req.body?.who, 200); let u = await findUser(who); let created = false;
@@ -449,5 +465,5 @@ module.exports = function registerAuthProjects(app, { sbFetch, mail }) {
   // an admin reading the inbox counts as online
   app.use("/api/support", (req, res, next) => { if (req.auth && req.auth.admin && req.method === "GET") touch("s:@team", req.auth.username, false); next(); });
 
-  return { sign, verify, issue, createInvited, renewInvite, mail: MAIL };
+  return { sign, verify, issue, createInvited, renewInvite, mail: MAIL, forget: forgetUser, setDeputyGate, hashPw, strong, PW_RULE, okEmail };
 };

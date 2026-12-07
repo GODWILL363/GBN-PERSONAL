@@ -6,7 +6,7 @@ import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContai
 import { TRANSFORMS } from "../analysis/stats";
 import { dlCSV, useIsMobile } from "../core/fetch";
 import { US } from "../core/store";
-import { C, COUNTRIES, CURRENT_YEAR, DS_COUNTRY_SET, Ico, REGIONS, YEARS } from "../core/theme";
+import { C, COUNTRIES, CURRENT_YEAR, DS_COUNTRY_SET, Ico, REGIONS, YEARS, vh } from "../core/theme";
 import { Check, ForestPlot, LabField, LabNote, LabSec, LovePlot, ME_LEARNERS, OverlapPlot, ciDemoData, ciEcoNote, ciFmt, ciFmtP, ciFmtVal, ciItemKey, ciParseCSV, ciResolveItem, ciWBVarList, fetchItemPanel, fetchWorldBankPanel, meBJS, meBacon, meCSaggte, meCSattgt, meCohorts, meDML, meDMLDemo, meDidBalance, meDidDemo, meDidPanel, meHonestRM, meHullCheck, meMICE, meOLS, mePDS, mePO, mePenSynthCV, mePolyExpand, meResult, meRobustnessValue, meRubin, meSDID, meSDIDPlaceboSE, meTL, meTWFE, meUniformCrit, tdN, tdS, thS, useBoxWidth } from "./estimators";
 import { btn, card, inp, pill, sel } from "../ui/login";
 import { CustomTip, ciBootstrapIPW, ciFillSeries, ciMean, ciPanelFromTable, ciPrepare, ciPval, ciResult, ciRmspe, ciRunAll, ciSynthPValue, ciSynthRun, ciVarS, meTPval, meTQuant } from "../ui/settings";
@@ -1298,7 +1298,7 @@ function DataStructureTab({ isMobile, imported, basket = [], eco, years, default
             right={result && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button type="button" onClick={() => dlCSV(result.rows.map(r => Object.fromEntries(result.headers.map((h, i) => [h, r[i]]))), `${outName}.csv`)} style={{ ...pill(false), display: "inline-flex", gap: 6, alignItems: "center" }}><Ico n="file" /> Download CSV</button>
             </div>}>
-            {result && <WbMax label={`Preview: ${DS_TARGETS[target].label}`}>{(big) => <div style={{ overflow: "auto", maxHeight: big ? "calc(100vh - 80px)" : 380, border: `1px solid ${C.border}`, borderRadius: 6 }}>
+            {result && <WbMax label={`Preview: ${DS_TARGETS[target].label}`}>{(big) => <div style={{ overflow: "auto", maxHeight: big ? `calc(${vh(100)} - 80px)` : 380, border: `1px solid ${C.border}`, borderRadius: 6 }}>
               <table style={{ borderCollapse: "collapse", minWidth: "100%" }}>
                 <thead><tr>{result.headers.map(h => <th key={h} scope="col" style={{ ...thS, textAlign: "left" }}>{h}</th>)}</tr></thead>
                 <tbody>{(big ? result.rows.slice(0, 3000) : rowsShown).map((r, i) => <tr key={i}>{r.map((x, j) => { const idCol = ["unit", "time"].includes(result.headers[j]); const isNum = !idCol && dsNum(x) != null;
@@ -1323,7 +1323,7 @@ function DataStructureTab({ isMobile, imported, basket = [], eco, years, default
     </div>
   );
 }
-function ImpactLab({ onClose, defaultCountry, defaultVar, imported, basket=[], eco, years, onChart, onSave }) {
+function ImpactLab({ onClose, defaultCountry, defaultVar, imported, basket=[], eco, years, onChart, onSave, tier="pro", onUpgrade }) {
   const isMobile=useIsMobile(); const [tab,setTab]=useState("data"); const [incoming,setIncoming]=useState(null); const [full,setFull]=useState(false);
   const handOff=(where, table, name)=>{ setIncoming({ where, table, name, id:Date.now() }); setTab(where); document.getElementById("impact-scroll")?.scrollTo({top:0}); };
   useEffect(()=>{ const k=(e)=>{ if(e.key==="Escape") onClose(); }; window.addEventListener("keydown",k); return ()=>window.removeEventListener("keydown",k); },[onClose]);
@@ -1342,11 +1342,13 @@ function ImpactLab({ onClose, defaultCountry, defaultVar, imported, basket=[], e
           <button type="button" onClick={onClose} aria-label="Close Policy Impact Lab" style={{background:"none",border:`1px solid ${C.border}`,borderRadius:6,color:C.mid,cursor:"pointer",padding:"6px 10px",fontSize:13}}>✕</button>
         </div>
         <div id="impact-scroll" style={{flex:1,overflowY:"auto",padding:isMobile?12:20}}>
+          {tier==="free"&&!["data","guide"].includes(tab)&&<LabSec title="This estimator is part of the Pro plan" sub="On Free you can explore the Impact Lab, structure your data and read the methods guide. Matching, difference-in-differences, synthetic control and double machine learning need Pro.">
+            <button type="button" onClick={()=>onUpgrade&&onUpgrade("Policy Impact Lab estimators","pro")} style={{...btn(),padding:"8px 16px",fontSize:12}}>Request Pro</button></LabSec>}
           <div style={{display:tab==="data"?"block":"none"}}><DataStructureTab isMobile={isMobile} imported={imported} basket={basket} eco={eco} years={years} defaultCountry={defaultCountry} onSend={handOff} onChart={onChart? (t,n)=>{ onChart(t,n); onClose(); } : null} onSave={onSave}/></div>
-          <div style={{display:tab==="match"?"block":"none"}}><MatchingTab isMobile={isMobile} imported={imported} basket={basket} eco={eco} years={years} defaultCountry={defaultCountry} incoming={incoming?.where==="match"? incoming : null}/></div>
-          <div style={{display:tab==="did"?"block":"none"}}><DidTab isMobile={isMobile} imported={imported} basket={basket} eco={eco} years={years} defaultCountry={defaultCountry} incoming={incoming?.where==="did"? incoming : null}/></div>
-          <div style={{display:tab==="hd"?"block":"none"}}><HighDimTab isMobile={isMobile} imported={imported} incoming={incoming?.where==="hd"? incoming : null}/></div>
-          <div style={{display:tab==="synth"?"block":"none"}}><SynthTab isMobile={isMobile} defaultCountry={defaultCountry} defaultVar={defaultVar} imported={imported} basket={basket} eco={eco} years={years} incoming={incoming?.where==="synth"? incoming : null}/></div>
+          <div style={{display:tab==="match"&&tier!=="free"?"block":"none"}}><MatchingTab isMobile={isMobile} imported={imported} basket={basket} eco={eco} years={years} defaultCountry={defaultCountry} incoming={incoming?.where==="match"? incoming : null}/></div>
+          <div style={{display:tab==="did"&&tier!=="free"?"block":"none"}}><DidTab isMobile={isMobile} imported={imported} basket={basket} eco={eco} years={years} defaultCountry={defaultCountry} incoming={incoming?.where==="did"? incoming : null}/></div>
+          <div style={{display:tab==="hd"&&tier!=="free"?"block":"none"}}><HighDimTab isMobile={isMobile} imported={imported} incoming={incoming?.where==="hd"? incoming : null}/></div>
+          <div style={{display:tab==="synth"&&tier!=="free"?"block":"none"}}><SynthTab isMobile={isMobile} defaultCountry={defaultCountry} defaultVar={defaultVar} imported={imported} basket={basket} eco={eco} years={years} incoming={incoming?.where==="synth"? incoming : null}/></div>
           {tab==="guide"&&<MethodsGuide/>}
         </div>
       </div>
@@ -1422,7 +1424,9 @@ const SUPPORT_FAQ = [
   { q: "How do I change my password?", k: "password change reset forgot security", a: "Settings → Password & security. Enter your current password and a new one twice. If you forgot your password, press Forgot password? on the sign-in screen and enter your email or username: an email with a link arrives (check spam); the link works once for 60 minutes and lets you choose a new password." },
   { q: "How do I chat with my collaborators?", k: "chat message talk collaborator team live project chat mention typing online", a: "Open a project you share (or share yours from Projects → Share), then press Chat at the top. Everyone with access sees the same chat live: who is online, who is typing, and new messages within seconds. Type @ and a name, or click a name at the top of the chat, to mention someone. You can edit or delete your own messages; the owner can remove any message." },
   { q: "How do I change the theme?", k: "theme dark light appearance colour color", a: "Settings → Appearance. Choose Graphite, Paper, Navy, Ledger or Terminal and press Save changes." },
-  { q: "How do I upgrade my plan?", k: "upgrade plan pro enterprise billing subscription price", a: "Settings → Subscription → Request an upgrade, or Request plan upgrade in the account menu. An administrator reviews the request." },
+  { q: "How do I upgrade my plan?", k: "upgrade plan pro premium enterprise billing subscription price", a: "Settings → Subscription → Request an upgrade, or press Request on any locked feature. Pro is for individual researchers; Premium adds options and bond pricing, the portfolio monitor and branded reports. Organisations sign up separately with an organisation account. An administrator reviews the request." },
+  { q: "What is the Financial Engineering Lab?", k: "finance financial engineering lab var garch capm portfolio frontier options black scholes bond duration cointegration risk", a: "Press Finance Lab above the chart (or the profile menu). Load prices from Yahoo, a dataset, pasted data or the demo set, then use the tabs: Performance & risk, Volatility, Asset pricing, Portfolio, Time series, Options & bonds and Credit & tail risk. Free covers the basic performance measures; Pro adds most methods; Premium adds options, bonds and the portfolio monitor." },
+  { q: "How does my organisation get an account?", k: "organisation organization account team members seats roles workspace sign up university ministry", a: "On the sign-in screen choose the Organisation tab and enter the organisation's name, email and password. After the EcoScope team approves it, admins invite colleagues from Team; each gets their own login, role and the tools the organisation allows. The organisation workspace opens on computers only." },
   { q: "What are AI insights?", k: "ai insight claude anthropic narrative deep analysis", a: "Analyze Data gives a free built-in statistical summary. Deep Analysis sends the computed statistics to Claude for a written interpretation and needs a Pro plan." },
   { q: "Why are some years marked as interpolated?", k: "quarterly monthly frequency interpolated annual", a: "Most sources publish annual data. When you switch to quarterly or monthly, EcoScope interpolates between annual values and labels them as estimates." },
 ];
@@ -1494,15 +1498,15 @@ function SupportChat({ user, open, setOpen, mode, setMode }) {
   const startOver = () => { if (aMsgs.length) US.supportSend({ username: user.username, email: user.email, sender: "bot", channel: "assistant", category: "reset", body: "User started a new conversation." }).catch(() => {});
     setAMsgs([]); setText(""); setErr(""); setTimeout(() => inputRef.current?.focus(), 30); };
   const lastBot = [...aMsgs].reverse().find(m => m.sender === "bot");
-  const W = isMobile ? "100vw" : 390, H = isMobile ? "100dvh" : 580;
+  const W = isMobile ? "100vw" : 390, H = isMobile ? vh(100) : 580;
   return (
     <>
       {!open && <button type="button" onClick={() => setOpen(true)} aria-label={`Help and support${unread ? `, ${unread} new repl${unread > 1 ? "ies" : "y"}` : ""}`}
-        style={{ position: "fixed", right: 18, bottom: 18, zIndex: 350, height: 46, padding: "0 16px 0 14px", borderRadius: 23, border: "none", background: C.gold, color: C.onGold, display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", boxShadow: C.shadow }}>
+        style={{ position: "fixed", right: 18, bottom: 18, zIndex: 250, height: 46, padding: "0 16px 0 14px", borderRadius: 23, border: "none", background: C.gold, color: C.onGold, display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", boxShadow: C.shadow }}>
         <Ico n="message" s={18} /> {!isMobile && "Help"}
         {unread > 0 && <span style={{ background: C.red, color: "#fff", borderRadius: 10, minWidth: 20, height: 20, fontSize: 11, display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 5px" }}>{unread}</span>}
       </button>}
-      {open && <div role="dialog" aria-label="Help and support" style={{ position: "fixed", right: isMobile ? 0 : 18, bottom: isMobile ? 0 : 18, width: W, height: H, maxHeight: isMobile ? "100dvh" : "calc(100vh - 36px)", zIndex: 360, background: C.surface, border: `1px solid ${C.borderHi}`, borderRadius: isMobile ? 0 : 12, boxShadow: C.shadow, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      {open && <div role="dialog" aria-label="Help and support" style={{ position: "fixed", right: isMobile ? 0 : 18, bottom: isMobile ? 0 : 18, width: W, height: H, maxHeight: isMobile ? "100dvh" : `calc(${vh(100)} - 36px)`, zIndex: 360, background: C.surface, border: `1px solid ${C.borderHi}`, borderRadius: isMobile ? 0 : 12, boxShadow: C.shadow, display: "flex", flexDirection: "column", overflow: "hidden" }}>
         <div style={{ padding: "12px 14px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ width: 30, height: 30, borderRadius: 6, background: C.gold, color: C.onGold, display: "flex", alignItems: "center", justifyContent: "center" }}><Ico n={mode === "assistant" ? "sparkle" : "message"} s={16} /></div>
           <div style={{ flex: 1 }}><div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>{mode === "assistant" ? "EcoScope assistant" : "EcoScope support"}</div>

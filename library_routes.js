@@ -13,7 +13,8 @@ const crypto = require("crypto");
 const express = require("express");
 
 const CATS = ["micro", "macro", "qualitative", "quantitative", "primary", "secondary"];
-const PLANS = ["free", "pro", "enterprise"];
+const PLANS = ["free", "pro", "premium"];
+const normPlan = (p) => (p === "enterprise" ? "premium" : p); // older accounts and datasets used "enterprise"
 const FILE_MAX = 15 * 1024 * 1024;
 const DATA_MAX = 20 * 1024 * 1024;
 const META = "id,title,description,categories,source_name,source_url,citation,license,coverage,notes,audience,allow_download,published,n_rows,n_cols,size_bytes,created_at,updated_at,updated_by,published_at,iesgi,current_version";
@@ -44,7 +45,7 @@ module.exports = function registerLibrary(app, { sbFetch, blobs }) {
     } catch (e) { cache = cache || DEFAULT_SETTINGS; }
     cacheAt = Date.now(); return cache; };
 
-  const normAudience = (a) => { a = a && typeof a === "object" ? a : {}; return { plans: (Array.isArray(a.plans) ? a.plans : []).filter(p => PLANS.includes(p)), users: [...new Set((Array.isArray(a.users) ? a.users : []).map(u => clean(u, 40)).filter(Boolean))].slice(0, 500) }; };
+  const normAudience = (a) => { a = a && typeof a === "object" ? a : {}; return { plans: [...new Set((Array.isArray(a.plans) ? a.plans : []).map(normPlan))].filter(p => PLANS.includes(p)), users: [...new Set((Array.isArray(a.users) ? a.users : []).map(u => clean(u, 40)).filter(Boolean))].slice(0, 500) }; };
   const meta = (b) => { const out = {};
     if (b.title !== undefined) out.title = clean(b.title, 160) || "Untitled dataset";
     ["description:4000", "source_name:200", "source_url:500", "citation:1200", "license:200", "coverage:300", "notes:4000"].forEach(x => { const [k, n] = x.split(":"); if (b[k] !== undefined) out[k] = clean(b[k], +n) || null; });
@@ -66,7 +67,7 @@ module.exports = function registerLibrary(app, { sbFetch, blobs }) {
     const r = await sbFetch("GET", "ecoscope_users", null, `?username=eq.${enc(req.auth.username)}&select=username,plan,plan_status`); const u = Array.isArray(r) && r[0] ? r[0] : null;
     let orgs = []; try { const m = await sbFetch("GET", "ecoscope_org_members", null, `?username=eq.${enc(req.auth.username)}&select=org_id`); orgs = Array.isArray(m) ? m.map(x => x.org_id) : []; } catch (e) { /* organisations not set up yet */ }
     const active = u && u.plan_status !== "suspended" && u.plan_status !== "invited";
-    return { admin: false, username: req.auth.username, plan: active ? (u.plan || "free") : null, orgs: active ? orgs : [] }; };
+    return { admin: false, username: req.auth.username, plan: active ? normPlan(u.plan || "free") : null, orgs: active ? orgs : [] }; };
   const ie = (d) => (d && d.iesgi && typeof d.iesgi === "object" ? d.iesgi : {});
   const orgOpen = (d, u) => (Array.isArray(ie(d).org_ids) ? ie(d).org_ids : []).some(o => (u.orgs || []).includes(o));
   const publicOpen = (d, u) => !!ie(d).public && d.current_version > 0 && !!u.plan;

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { imputeData } from "../analysis/stats";
 import { fmtVal, useIsMobile } from "../core/fetch";
 import { US } from "../core/store";
-import { C, COUNTRIES, Ico, PLANS, PRO_SOURCES, THEMES, YEARS } from "../core/theme";
+import { C, COUNTRIES, Ico, PLANS, PRO_SOURCES, THEMES, YEARS, planOf, vh } from "../core/theme";
 import { MACRO_SOURCES, MICRO_SOURCES } from "../data/sources";
 import { ciFmt, meAI2016, meIPWSandwich, meOLSRobustness, meSynthCV, tdN, tdS, thS } from "../impact/estimators";
 import { SUPPORT_FAQ, dsParseTime } from "../impact/tabs";
@@ -14,7 +14,7 @@ function Settings({ user, settings, onSave, onClose, initialTab = "account", onR
   const [s, setS] = useState({ ...settings });
   const [tab, setTab] = useState(initialTab);
   const isAdmin = user?.role === "admin";
-  const plan = PLANS[user?.plan || "free"] || PLANS.free;
+  const plan = planOf(user);
   const dirty = JSON.stringify(s) !== JSON.stringify(settings);
   useEffect(() => { const k = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   const tabs = [
@@ -32,7 +32,7 @@ function Settings({ user, settings, onSave, onClose, initialTab = "account", onR
   const proLocked = (sid) => PRO_SOURCES.includes(sid) && !plan.aiInsights;
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="settings-title" style={{ position: "fixed", inset: 0, background: C.overlay, display: "flex", alignItems: "center", justifyContent: "center", zIndex: 999, padding: isMobile ? 0 : 16 }}>
-      <div style={{ background: C.surface, border: `1px solid ${C.borderHi}`, borderRadius: isMobile ? 0 : 10, width: "100%", maxWidth: 860, height: isMobile ? "100%" : "min(88vh, 720px)", display: "flex", flexDirection: "column", fontFamily: C.font, boxShadow: C.shadow, overflow: "hidden" }}>
+      <div style={{ background: C.surface, border: `1px solid ${C.borderHi}`, borderRadius: isMobile ? 0 : 10, width: "100%", maxWidth: 860, height: isMobile ? "100%" : `min(${vh(88)}, 720px)`, display: "flex", flexDirection: "column", fontFamily: C.font, boxShadow: C.shadow, overflow: "hidden" }}>
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -116,7 +116,7 @@ function Settings({ user, settings, onSave, onClose, initialTab = "account", onR
                       </tr>); })}</tbody>
                   </table>
                 </div>
-                {!plan.aiInsights && <div style={{ marginTop: 12 }}><StBanner tone="warn">Sources marked Pro need a Pro or Enterprise plan. <button type="button" onClick={() => setTab("plan")} style={{ background: "none", border: "none", color: C.blue, cursor: "pointer", padding: 0, fontSize: 12, textDecoration: "underline" }}>See plans</button></StBanner></div>}
+                {!plan.aiInsights && <div style={{ marginTop: 12 }}><StBanner tone="warn">Sources marked Pro need a Pro or Premium plan. <button type="button" onClick={() => setTab("plan")} style={{ background: "none", border: "none", color: C.blue, cursor: "pointer", padding: 0, fontSize: 12, textDecoration: "underline" }}>See plans</button></StBanner></div>}
               </StSec>
             </>}
             {tab === "keys" && isAdmin && <>
@@ -152,25 +152,32 @@ function Settings({ user, settings, onSave, onClose, initialTab = "account", onR
                 <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", border: `1px solid ${plan.color}66`, background: `${plan.color}10`, borderRadius: 8, flexWrap: "wrap" }}>
                   <span style={{ background: plan.color, color: C.onGold, borderRadius: 4, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>{plan.badge}</span>
                   <div style={{ flex: 1, minWidth: 160 }}><div style={{ color: C.text, fontSize: 14, fontWeight: 600 }}>{plan.name}</div><div style={{ color: C.mid, fontSize: 12 }}>{plan.desc}</div></div>
-                  <div style={{ color: C.text, fontSize: 13, fontWeight: 600 }}>{plan.priceLabel}</div>
                 </div>
               </StSec>
               <StSec title="Compare plans">
                 <div style={{ overflowX: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                    <thead><tr><th scope="col" style={thS}>Feature</th>{Object.values(PLANS).map(p => <th key={p.id} scope="col" style={{ ...thS, textAlign: "center", color: p.id === plan.id ? C.gold : C.mid }}>{p.name}{p.id === plan.id ? " (yours)" : ""}</th>)}</tr></thead>
+                    <thead><tr><th scope="col" style={thS}>Feature</th>{[...Object.values(PLANS), PLANS.organisation].map(p => <th key={p.id} scope="col" style={{ ...thS, textAlign: "center", color: p.id === plan.id ? C.gold : C.mid }}>{p.name}{p.id === plan.id ? " (yours)" : ""}</th>)}</tr></thead>
                     <tbody>{[
-                      ["Price", p => p.priceLabel],
-                      ["Data sources", p => p.sources === "all" ? "All" : `${p.sources.length}`],
-                      ["AI insights", p => p.aiInsights ? "✓" : "—"],
-                      ["Exports", p => p.exports.join(", ").toUpperCase()],
+                      ["Data sources", p => p.sources === "all" ? "All" : "Open sources"],
+                      ["Years of history", p => p.maxYears >= 65 ? "Full" : `Last ${p.maxYears}`],
+                      ["Exports", p => p.exports.includes("excel") ? "All formats" : "CSV"],
+                      ["Saved datasets", p => isFinite(p.maxDatasets) ? `${p.maxDatasets}` : "Unlimited"],
+                      ["Dashboards", p => isFinite(p.maxDashboards) ? `${p.maxDashboards}` : "Unlimited"],
+                      ["EcoScript", p => p.tier === "free" ? "Basic" : "Full"],
+                      ["Impact Lab", p => p.impact ? "✓" : "Preview"],
+                      ["Financial Engineering", p => ({ free: "Returns & ratios", pro: "Most methods", premium: "All 38 methods" })[p.finance]],
+                      ["Deep AI analysis", p => p.aiInsights ? "✓" : "—"],
                       ["Country comparison", p => p.compare ? "✓" : "—"],
-                      ["Years of history", p => `${p.maxYears}`],
-                    ].map(([f, fn]) => <tr key={f}><td style={tdS}>{f}</td>{Object.values(PLANS).map(p => <td key={p.id} style={{ ...tdS, textAlign: "center" }}>{fn(p)}</td>)}</tr>)}</tbody>
+                      ["Project sharing and chat", p => p.share ? "✓" : "—"],
+                      ["Options, bonds, portfolio monitor", p => p.finance === "premium" ? "✓" : "—"],
+                      ["Team logins, roles and access", p => p.org ? "✓" : "—"],
+                      ["Organisation workspace", p => p.org ? "✓ (computer)" : "—"],
+                    ].map(([f, fn]) => <tr key={f}><td style={tdS}>{f}</td>{[...Object.values(PLANS), PLANS.organisation].map(p => <td key={p.id} style={{ ...tdS, textAlign: "center" }}>{fn(p)}</td>)}</tr>)}</tbody>
                   </table>
                 </div>
-                {plan.id !== "enterprise" && <button type="button" onClick={() => { onClose(); onRequestUpgrade && onRequestUpgrade(); }} style={{ ...btn(), marginTop: 14, padding: "9px 18px", fontSize: 12 }}>Request an upgrade</button>}
-                <div style={{ fontSize: 11, color: C.dim, marginTop: 8 }}>Upgrades are reviewed by an administrator.</div>
+                {plan.id === "organisation" ? <div style={{ fontSize: 12, color: C.mid, marginTop: 12 }}>Your organisation's plan is managed by its admins and the EcoScope team.</div> : plan.id !== "premium" && <button type="button" onClick={() => { onClose(); onRequestUpgrade && onRequestUpgrade(); }} style={{ ...btn(), marginTop: 14, padding: "9px 18px", fontSize: 12 }}>Request an upgrade</button>}
+                <div style={{ fontSize: 11, color: C.dim, marginTop: 8 }}>Upgrades are reviewed by an administrator. The Organisation plan is only for organisation accounts: sign out and choose <b>Organisation</b> on the sign-in screen.</div>
               </StSec>
             </>}
             {tab === "support" && <>
@@ -189,16 +196,6 @@ function Settings({ user, settings, onSave, onClose, initialTab = "account", onR
               </StSec>
             </>}
             {tab === "help" && <>
-              <StSec title="Data providers">
-                <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 8 }}>
-                  {[["globe", "World Bank Open Data", "https://data.worldbank.org", "1,400+ global indicators"], ["chart", "IMF Data Mapper", "https://www.imf.org/external/datamapper", "Macro projections and history"],
-                    ["bank", "FRED", "https://fred.stlouisfed.org", "US economic data"], ["flask", "WHO Global Health Observatory", "https://www.who.int/data/gho", "Health statistics"],
-                    ["briefcase", "ILOSTAT", "https://ilostat.ilo.org", "Labour market data"], ["cap", "UNESCO UIS", "https://uis.unesco.org", "Education statistics"],
-                    ["bank", "Bank of Ghana", "https://www.bog.gov.gh/economic-data/", "Ghana monetary data"]].map(([ic, n, u, d]) =>
-                    <a key={n} href={u} target="_blank" rel="noreferrer" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", background: C.card, borderRadius: 6, border: `1px solid ${C.border}`, textDecoration: "none" }}>
-                      <span style={{ color: C.mid }}><Ico n={ic} s={18} /></span><span style={{ flex: 1 }}><span style={{ display: "block", color: C.text, fontSize: 13, fontWeight: 500 }}>{n}</span><span style={{ color: C.dim, fontSize: 11 }}>{d}</span></span><span style={{ color: C.dim }}>↗</span></a>)}
-                </div>
-              </StSec>
               <StSec title="About EcoScope">
                 <div style={{ color: C.mid, fontSize: 12, lineHeight: 1.7 }}>EcoScope v2.1 · Global economic intelligence platform. Data from the World Bank, IMF, FRED, WHO, ILO, UNESCO, Bank of Ghana, BIS and UNCTAD. Causal tools: DAG builder, matching and weighting, synthetic control. Optional AI narratives powered by Claude (Anthropic).</div>
               </StSec>
@@ -279,7 +276,7 @@ function UpgradeRequestModal({user,currentPlan,onClose}){
                   {Object.entries(PLANS).filter(([k])=>k!=="free").map(([key,pl])=>(
                     <button key={key} type="button" onClick={()=>setPlan(key)} style={{...pill(plan===key,pl.color),flex:1,textAlign:"center",padding:"12px 8px",fontSize:12}}>
                       <div style={{fontWeight:700}}>{pl.name}</div>
-                      <div style={{fontSize:10,fontFamily:C.mono,marginTop:3}}>{pl.priceLabel}</div>
+                      <div style={{fontSize:10,fontFamily:C.mono,marginTop:3,opacity:.8}}>{key==="premium"?"Everything, for one person":"Individual researchers"}</div>
                     </button>
                   ))}
                 </div>

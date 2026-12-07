@@ -5,9 +5,9 @@
 // USER STORE — Supabase via server API
 // ══════════════════════════════════════════════
 // Signed session token: every /api call carries it; a 401 from the server signs the user out.
-// IESGI platform (separate app, same database and accounts): its address comes from the server's IESGI_URL
+// IESGDI platform (separate app, same database and accounts): its address comes from the server's IESGI_URL
 let IESGI_URL = ""; try { fetch("/api/health").then(r => r.ok ? r.json() : null).then(j => { if (j && j.iesgi_url) IESGI_URL = String(j.iesgi_url).replace(/\/$/, ""); }).catch(() => {}); } catch (e) {}
-const openIesgi = (path) => { if (!IESGI_URL) { window.alert("The IESGI platform address is not set. Add IESGI_URL in Railway → Variables."); return; } window.open(IESGI_URL + path, "_blank", "noopener"); };
+const openIesgi = (path) => { if (!IESGI_URL) { window.alert("The IESGDI platform address is not set. Add IESGI_URL in Railway → Variables."); return; } window.open(IESGI_URL + path, "_blank", "noopener"); };
 const ecoToken = () => { try { return JSON.parse(localStorage.getItem('ecoscope_session')||'null')?.token || null; } catch { return null; } };
 if (typeof window !== 'undefined' && !window.__ecoFetchWrapped) {
   const baseFetch = window.fetch.bind(window); window.__ecoFetchWrapped = true;
@@ -15,7 +15,10 @@ if (typeof window !== 'undefined' && !window.__ecoFetchWrapped) {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     const api = url.startsWith('/api/');
     if (api) { const t = ecoToken(); if (t) init = { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${t}` } }; }
-    return baseFetch(input, init).then(r => { if (api && r.status === 401 && !url.startsWith('/api/auth/') && ecoToken()) window.dispatchEvent(new Event('ecoscope-auth-expired')); return r; });
+    return baseFetch(input, init).then(r => { if (api && r.status === 401 && !url.startsWith('/api/auth/') && ecoToken()) window.dispatchEvent(new Event('ecoscope-auth-expired'));
+      if (api && r.status === 202) window.dispatchEvent(new Event('ecoscope-queued')); // a deputy's change went to the owner's approval queue
+      if (api && r.status === 403 && /^\/api\/(users|requests|activity|news|admin|support\/(threads|status))/.test(url)) r.clone().json().then(j => { if (j && j.error) window.dispatchEvent(new CustomEvent('ecoscope-denied', { detail: j.error })); }).catch(() => {});
+      return r; });
   };
 }
 const US = {
@@ -62,6 +65,7 @@ const US = {
       username: res.user?.username || username, // the real username, even when signing in with an email
       role: res.user?.role,
       plan: res.user?.plan,
+      account_type: res.user?.account_type,
       token: res.token,
       at: new Date().toISOString()
     }));
@@ -109,9 +113,43 @@ const US = {
   },
 
   async setPlan(username, plan, status='active'){
-    await this._call('POST', `/api/users/${encodeURIComponent(username)}/plan`, {plan, plan_status: status});
+    const r = await this._call('POST', `/api/users/${encodeURIComponent(username)}/plan`, {plan, plan_status: status});
     window.dispatchEvent(new Event('ecoscope-update'));
+    return r;
   },
+  // deputy administrators and the approval queue (owner only, except approvalsMine)
+  async deputies(){ return this._p('GET', '/api/admin/deputies'); },
+  async setDeputy(username, perms){ return this._p('PUT', `/api/admin/deputies/${encodeURIComponent(username)}`, { perms }); },
+  async removeDeputy(username){ return this._p('DELETE', `/api/admin/deputies/${encodeURIComponent(username)}`); },
+  async approvals(status='pending'){ return this._p('GET', `/api/admin/approvals?status=${encodeURIComponent(status)}`); },
+  async approvalsMine(){ return this._p('GET', '/api/admin/approvals/mine'); },
+  async approve(id){ return this._p('POST', `/api/admin/approvals/${encodeURIComponent(id)}/approve`, {}); },
+  async reject(id, note){ return this._p('POST', `/api/admin/approvals/${encodeURIComponent(id)}/reject`, { note }); },
+  async undoApproval(id){ return this._p('POST', `/api/admin/approvals/${encodeURIComponent(id)}/undo`, {}); },
+  // organisation accounts
+  async orgSignup(f){
+    const res = await this._call('POST', '/api/org/signup', f);
+    if(res.error) return {error: res.error};
+    const user = {...res.user, token: res.token, org: {...res.org}};
+    localStorage.setItem(this.SESS, JSON.stringify({username: user.username, role: user.role, plan: user.plan, account_type: user.account_type, token: res.token, at: new Date().toISOString()}));
+    return {user};
+  },
+  async orgProfile(){ return this._p('GET', '/api/org/profile'); },
+  async orgSaveProfile(p){ return this._p('PATCH', '/api/org/profile', p); },
+  async orgTeam(){ return this._p('GET', '/api/org/team'); },
+  async orgInvite(f){ return this._p('POST', '/api/org/invite', f); },
+  async orgCancelInvite(key){ return this._p('DELETE', `/api/org/invite/${encodeURIComponent(key)}`); },
+  async orgUpdateMember(u, patch){ return this._p('PATCH', `/api/org/members/${encodeURIComponent(u)}`, patch); },
+  async orgRemoveMember(u){ return this._p('DELETE', `/api/org/members/${encodeURIComponent(u)}`); },
+  async orgSetTitle(title){ return this._p('PATCH', '/api/org/me', { title }); },
+  async orgJoin(){ return this._p('POST', '/api/org/join', {}); },
+  async orgOverview(days=30){ return this._p('GET', `/api/org/overview?days=${days}`); },
+  async orgActivity(user){ return this._p('GET', `/api/org/activity${user ? `?user=${encodeURIComponent(user)}` : ''}`); },
+  async orgShareProject(project_id){ return this._p('POST', '/api/org/share-project', { project_id }); },
+  async adminOrgs(){ return this._p('GET', '/api/admin/orgs'); },
+  async adminOrgApprove(id, seats){ return this._p('POST', `/api/admin/orgs/${encodeURIComponent(id)}/approve`, { seats }); },
+  async adminOrgSuspend(id){ return this._p('POST', `/api/admin/orgs/${encodeURIComponent(id)}/suspend`, {}); },
+  async adminOrgUpdate(id, patch){ return this._p('PATCH', `/api/admin/orgs/${encodeURIComponent(id)}`, patch); },
 
   async deleteUser(username){
     if(username === 'admin') return false;
@@ -123,6 +161,7 @@ const US = {
   async invite(email, role='user'){
     const res = await this._call('POST', '/api/users/invite', {email, role});
     if(res.error) return {error: res.error};
+    if(res.queued) return {queued: true};
     window.dispatchEvent(new Event('ecoscope-update'));
     return {user: res.user, inviteToken: res.token, emailed: !!res.emailed, renewed: !!res.renewed};
   },

@@ -2,7 +2,7 @@
 import { SNAP, blobToCanvas, copyCanvas, saveCanvas } from "../core/imageExport";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useIsMobile } from "../core/fetch";
-import { C, Ico } from "../core/theme";
+import { C, Ico, vh } from "../core/theme";
 import { CE_ERRS, FX_ALIAS, FX_COMMANDS, FX_FUNCS, ST_CMDS, ST_GROUPS, ceAddr, ceColName, ceCycleRef, ceDeps, ceErrOf, ceEval, ceScan, ceSeries, ceShift, ceShow, fxEval, fxParse, fxRowNames, fxRunAsync, fxWrapCols, pdfCleanNumber, pdfFindTables, pdfLinesAsRows, stTexTable, wbMammoth, wbOcrPage, wbPageWords, wbPdfjs, wbSheetTable, wbXlsx, wxChartPng, wxChartSvg, wxDataUrlBytes, wxSave, wxSlug, wxZip } from "../ecoscript/engine";
 import { ciParseCSV } from "../impact/estimators";
 import { FX_GROUPS } from "../impact/tabs";
@@ -194,7 +194,7 @@ function WbTableEditor({ d, onChange, undo, redo, canUndo, canRedo, lastLabel, d
     </div>
     {fillHint && <div aria-live="polite" style={{ fontSize: 12, color: C.teal, marginBottom: 4, fontFamily: C.code }}>{fillHint}</div>}
     {msg && <div role="status" style={{ fontSize: 12, color: /^Formula:|formula problem/.test(msg) ? C.red : C.teal, marginBottom: 6 }}>{msg}{canUndo && !/^Formula:/.test(msg) ? " · Undo reverses it." : ""}</div>}
-    <div ref={gridRef} tabIndex={0} role="grid" aria-label="Data grid: click or drag to select, drag the small square to fill, Ctrl+C / Ctrl+V to copy and paste" aria-multiselectable="true" onKeyDown={gridKey} onPaste={onGridPaste} onMouseLeave={() => { if (drag.current && drag.current.mode === "fill") setFillTo(f => f); }} style={{ border: `1px solid ${C.border}`, borderRadius: 6, overflow: "auto", maxHeight: big ? "calc(100vh - 230px)" : 480, background: C.card, outline: "none", userSelect: drag.current ? "none" : undefined }}>
+    <div ref={gridRef} tabIndex={0} role="grid" aria-label="Data grid: click or drag to select, drag the small square to fill, Ctrl+C / Ctrl+V to copy and paste" aria-multiselectable="true" onKeyDown={gridKey} onPaste={onGridPaste} onMouseLeave={() => { if (drag.current && drag.current.mode === "fill") setFillTo(f => f); }} style={{ border: `1px solid ${C.border}`, borderRadius: 6, overflow: "auto", maxHeight: big ? `calc(${vh(100)} - 230px)` : 480, background: C.card, outline: "none", userSelect: drag.current ? "none" : undefined }}>
       <table style={{ borderCollapse: "collapse", fontFamily: C.font, fontSize: 12 }}>
         <thead><tr>
           <th style={{ ...wbCell, position: "sticky", top: 0, left: 0, zIndex: 3, background: C.raised, minWidth: 64 }}><label style={{ display: "flex", gap: 4, alignItems: "center", fontWeight: 500, color: C.mid }}><input type="checkbox" aria-label="Select rows on this page" checked={pageAll} onChange={e => setSelR(s => { const n = new Set(s); idx.forEach(i => e.target.checked ? n.add(i) : n.delete(i)); return n; })} />row</label></th>
@@ -255,7 +255,7 @@ function WbMax({ children, label="table", inline }) {
 const WbGrid = ({ tab, highlight=[], max=200, edit, onDelCol, onDelRow, height=360, label="table" }) => {
   if (!tab || !tab.headers) return null;
   return <WbMax label={label}>{(big)=>{ const lim=big? Math.max(max, 3000) : max; const shown=tab.rows.slice(0,lim); return (
-    <div style={{ border:`1px solid ${C.border}`, borderRadius:6, overflow:"auto", maxHeight:big? "calc(100vh - 80px)" : height, background:C.card }}>
+    <div style={{ border:`1px solid ${C.border}`, borderRadius:6, overflow:"auto", maxHeight:big? `calc(${vh(100)} - 80px)` : height, background:C.card }}>
       <table style={{ borderCollapse:"collapse", width:"100%", fontFamily:C.font }}>
         <thead><tr>
           {onDelRow && <th style={{ ...wbCell, position:"sticky", top:0, background:C.raised }}/>}
@@ -276,6 +276,17 @@ const WbGrid = ({ tab, highlight=[], max=200, edit, onDelCol, onDelRow, height=3
   ); }}</WbMax>;
 };
 // ── Datasets ──
+// the one reader for data files (Workbench uploads and Import Your Data): CSV/TSV/TXT with quoted fields, Excel and ODS (one dataset per sheet)
+const WB_DATA_ACCEPT=".csv,.tsv,.txt,.tab,.xlsx,.xlsm,.xls,.ods";
+async function wbReadDataFiles(list){ const ok=[], bad=[];
+  for (const f of [...(list||[])]){ const base=f.name.replace(/\.[^.]+$/,"");
+    try {
+      if (/\.(xlsx|xlsm|xls|ods)$/i.test(f.name)){ const X=await wbXlsx(); const wb=X.read(new Uint8Array(await f.arrayBuffer()), { type:"array", cellDates:true }); let n=0;
+        wb.SheetNames.forEach(sh=>{ const t=wbSheetTable(X, wb.Sheets[sh]); if (!t) return; n++; ok.push({ name:wb.SheetNames.length>1? `${base} – ${sh}` : base, ...t }); }); if (!n) bad.push(`${f.name}: no data in any sheet`); }
+      else if (!/\.(csv|tsv|txt|tab)$/i.test(f.name)) bad.push(`${f.name}: not a CSV or Excel file (use Tables from PDF for PDFs, Text coding for documents)`);
+      else { const p=ciParseCSV((await f.text()).replace(/^\uFEFF/,"")); if (p.error) bad.push(`${f.name}: ${p.error}`); else ok.push({ name:base, headers:p.headers.map((h,j)=>String(h).trim()||`col${j+1}`), rows:p.rows.map(r=>r.map(c=>String(c??"").trim())) }); }
+    } catch(e){ bad.push(`${f.name}: ${e?.message||"could not be read"}`); } }
+  return { ok, bad }; }
 function WbDatasets({ datasets, setDatasets, onChart, onImpact, basketTable, isMobile, onOpen }) {
   const ids=Object.keys(datasets).sort((a,b)=>(datasets[b].updated||"").localeCompare(datasets[a].updated||""));
   const [sel,setSel]=useState(ids[0]||null); const d=sel && datasets[sel]; const [picked,setPicked]=useState(()=>new Set());
@@ -290,14 +301,8 @@ function WbDatasets({ datasets, setDatasets, onChart, onImpact, basketTable, isM
   const fileRef=useRef(null);
   const [upMsg,setUpMsg]=useState(null); const [drag,setDrag]=useState(false);
   // Several files at once: CSV / TSV / TXT, and Excel or OpenDocument workbooks (each non-empty sheet becomes a dataset)
-  const addFiles=async(list)=>{ const files=[...(list||[])]; if (!files.length) return; const ok=[], bad=[]; setUpMsg({ busy:true, text:`Reading ${files.length} file${files.length>1?"s":""}…` });
-    for (const f of files){ const base=f.name.replace(/\.[^.]+$/,"");
-      try {
-        if (/\.(xlsx|xlsm|xls|ods)$/i.test(f.name)){ const X=await wbXlsx(); const wb=X.read(new Uint8Array(await f.arrayBuffer()), { type:"array", cellDates:true }); let n=0;
-          wb.SheetNames.forEach(sh=>{ const t=wbSheetTable(X, wb.Sheets[sh]); if (!t) return; n++; ok.push({ name:wb.SheetNames.length>1? `${base} – ${sh}` : base, ...t }); }); if (!n) bad.push(`${f.name}: no data in any sheet`); }
-        else if (!/\.(csv|tsv|txt|tab)$/i.test(f.name)) bad.push(`${f.name}: not a CSV or Excel file (use Tables from PDF for PDFs, Text coding for documents)`);
-        else { const p=ciParseCSV(await f.text()); if (p.error) bad.push(`${f.name}: ${p.error}`); else ok.push({ name:base, headers:p.headers.map((h,j)=>h||`col${j+1}`), rows:p.rows }); }
-      } catch(e){ bad.push(`${f.name}: ${e?.message||"could not be read"}`); } }
+  const addFiles=async(list)=>{ const files=[...(list||[])]; if (!files.length) return; setUpMsg({ busy:true, text:`Reading ${files.length} file${files.length>1?"s":""}…` });
+    const { ok, bad }=await wbReadDataFiles(files);
     if (ok.length){ const now=new Date().toISOString(); const made=ok.map(t=>({ id:prjUid(), created:now, updated:now, source:"csv", ...t })); setDatasets(ds=>({ ...ds, ...Object.fromEntries(made.map(d=>[d.id,d])) })); setSel(made[0].id); }
     setUpMsg({ text:`${ok.length? `Added ${ok.length} dataset${ok.length>1?"s":""}: ${ok.map(t=>t.name).slice(0,6).join(", ")}${ok.length>6?"…":""}.` : ""}${bad.length? ` Not added: ${bad.join("; ")}.` : ""}`, bad:bad.length>0 }); };
   const addBasket=()=>{ const t=basketTable(); if (!t || !t.rows.length) return alert("The chart has no data yet. Load some variables first."); const id=prjUid(); const now=new Date().toISOString();
@@ -308,7 +313,7 @@ function WbDatasets({ datasets, setDatasets, onChart, onImpact, basketTable, isM
       <div>
         <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:10 }}>
           <button type="button" style={wbSmallBtn()} onClick={()=>fileRef.current?.click()} title="Choose one or several CSV or Excel files (hold Ctrl or Shift to pick several)">Upload files</button>
-          <input ref={fileRef} type="file" multiple accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xls,.ods" hidden aria-label="Upload data files" onChange={e=>{ addFiles(e.target.files); e.target.value=""; }}/>
+          <input ref={fileRef} type="file" multiple accept={WB_DATA_ACCEPT} hidden aria-label="Upload data files" onChange={e=>{ addFiles(e.target.files); e.target.value=""; }}/>
           <button type="button" style={wbSmallBtn()} onClick={addBasket}>Save chart data</button>
           <button type="button" style={wbSmallBtn()} onClick={()=>onOpen("pdf")}>From a PDF</button>
         </div>
@@ -523,8 +528,23 @@ function WbResultChart({ b }) {
     <div ref={boxRef}><DsbChart t={t} m={m} height={big? Math.max(360, (typeof window!=="undefined"? window.innerHeight : 800) - 140) : 340}/></div>
   </div>}</WbMax>;
 }
-function WbResults({ outs, onClear, addDataset, goLine }) {
+// how results show: "focus" = one open at a time (the newest after each run), "all" = every result open
+const WB_RES_MODE="ecoscope_results_mode"; const wbResKey=(o)=>`${o.line}|${o.title}`;
+const WB_HIDDEN=new Set(); // results hidden with ✕, kept for this session so later runs do not show them again
+function WbResults({ outs:rawOuts, onClear, addDataset, goLine }) {
+  const allOuts=useMemo(()=>(rawOuts||[]).filter(o=>o.blocks && o.blocks.length),[rawOuts]); // commands that only change data are listed in the line log, not here
   const [copied,setCopied]=useState(""); const rootRef=useRef(null); const [xmsg,setXmsg]=useState(""); const [busy,setBusy]=useState(false);
+  const [mode,setModeS]=useState(()=>{ try { return localStorage.getItem(WB_RES_MODE)||"focus"; } catch(e){ return "focus"; } });
+  const setMode=(m)=>{ setModeS(m); try { localStorage.setItem(WB_RES_MODE,m); } catch(e){} };
+  const [,bumpH]=useState(0); const [open,setOpen]=useState(()=>new Set()); const [expandAll,setExpandAll]=useState(false);
+  const outs=(allOuts||[]).filter(o=>!WB_HIDDEN.has(wbResKey(o))); const nHidden=(allOuts||[]).length-outs.length;
+  // after each run: in one-at-a-time view open only the newest result; in the all view open everything
+  useEffect(()=>{ const vis=(allOuts||[]).filter(o=>!WB_HIDDEN.has(wbResKey(o))); setOpen(new Set(mode==="all"? vis.map(wbResKey) : vis.length? [wbResKey(vis[vis.length-1])] : []));
+    if (mode==="focus" && vis.length) requestAnimationFrame(()=>{ const el=rootRef.current && rootRef.current.querySelector(`section[data-k="${CSS.escape(wbResKey(vis[vis.length-1]))}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ block:"nearest", behavior:"smooth" }); }); },[allOuts, mode]);
+  const isOpen=(o)=>expandAll || open.has(wbResKey(o));
+  const toggle=(o)=>setOpen(prev=>{ const key=wbResKey(o); const n=new Set(mode==="focus"? [] : prev); if (prev.has(key)) n.delete(key); else n.add(key); return n; });
+  const hide=(o)=>{ WB_HIDDEN.add(wbResKey(o)); bumpH(x=>x+1); };
+  const unhideAll=()=>{ (allOuts||[]).forEach(o=>WB_HIDDEN.delete(wbResKey(o))); bumpH(x=>x+1); };
   const say=(m)=>{ setXmsg(m); setTimeout(()=>setXmsg(x=>x===m? "" : x), 5000); };
   const grabImgs=async()=>{ const imgs={}; const els=rootRef.current? [...rootRef.current.querySelectorAll("[data-wbchart]")] : []; for (const el of els) { const im=await wxChartPng(el, 2); if (im) imgs[el.getAttribute("data-wbchart")]=im; } return imgs; };
   const exportTable=async(kind,o,b)=>{ const name=wxSlug(o.title); const one={ title:o.title, blocks:[b] };
@@ -534,7 +554,7 @@ function WbResults({ outs, onClear, addDataset, goLine }) {
     if (kind==="docx") { await wxDocxSave([one], {}, name+".docx"); return; }
     if (kind==="csv") { wxCsvSave([one], name+".csv"); return; } if (kind==="pptx") { await wxPptxSave([one], {}, name+".pptx", o.title); return; }
     if (kind==="pdf") { if (!wxPdf([one], {})) say("Allow pop-ups for this site to print or save as PDF."); } };
-  const exportAll=async(kind)=>{ setBusy(true); try { const title="EcoScript results"; const stamp=new Date().toISOString().slice(0,10);
+  const exportAll=async(kind)=>{ setBusy(true); setExpandAll(true); await new Promise(r=>setTimeout(r,450)); try { const title="EcoScript results"; const stamp=new Date().toISOString().slice(0,10);
       if (kind==="xlsx") { await wxXlsxSave(outs.map(o=>({ title:`L${o.line} ${o.title.replace(/^to_/,"").split(/\s/)[0]}`, rows:[[o.title], ...o.blocks.flatMap(b=>[...wxBlockRows(b), []])] })), `ecoscript-results-${stamp}.xlsx`); say("Excel file saved: one sheet per result."); return; }
       if (kind==="csv") { wxCsvSave(outs, `ecoscript-results-${stamp}.csv`); say("CSV saved: every table, one after another."); return; }
       const imgs=await grabImgs();
@@ -542,20 +562,28 @@ function WbResults({ outs, onClear, addDataset, goLine }) {
       if (kind==="docx") { await wxDocxSave(outs, imgs, `ecoscript-results-${stamp}.docx`, title); say("Word file saved with every table and chart."); return; }
       if (kind==="pdf") { if (!wxPdf(outs, imgs, title)) say("Allow pop-ups for this site, then try again."); else say("Print window opened: choose Save as PDF."); return; }
       if (kind==="tex") { const Z=await wxZip(); const zip=new Z(); const figs={}; Object.entries(imgs).forEach(([key,im],q)=>{ const fn=`figures/chart${q+1}.png`; zip.file(fn, wxDataUrlBytes(im.url)); figs[key]=fn; }); zip.file("results.tex", wxTexDoc(outs, figs)); wxSave(await zip.generateAsync({ type:"blob" }), `ecoscript-results-${stamp}.zip`); say("LaTeX .zip saved (results.tex + figures). Upload it to Overleaf as a new project."); } }
-    catch(e){ say("Export failed: "+e.message); } finally { setBusy(false); } };
-  if (!outs || !outs.length) return <p style={{ ...wbNote, margin:"8px 0" }}>Results of <code>to_</code> commands appear here: summaries, regression tables, tests and charts. Try <code>to_sum</code>, <code>to_reg y x1 x2, robust</code> or <code>to_scatter y x</code>, then Run.</p>;
+    catch(e){ say("Export failed: "+e.message); } finally { setBusy(false); setExpandAll(false); } };
+  if (!allOuts || !allOuts.length) return <p style={{ ...wbNote, margin:"8px 0" }}>Results of <code>to_</code> commands appear here: summaries, regression tables, tests and charts. Try <code>to_sum</code>, <code>to_reg y x1 x2, robust</code> or <code>to_scatter y x</code>, then Run.</p>;
   const num = (c) => typeof c === "string" && /^[-+]?[\d,.]+(e[-+]?\d+)?\**%?$|^\([-\d.,]+\)$|^\.$/.test(c.trim());
   return <div ref={rootRef} style={{ display:"flex", flexDirection:"column", gap:10 }}>
-    <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}><span style={{ fontSize:12, color:C.mid }}>{outs.length} result{outs.length>1? "s" : ""}, in script order</span>
+    <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}><span style={{ fontSize:12, color:C.mid }}>{outs.length} result{outs.length===1? "" : "s"}, in script order{nHidden? ` · ${nHidden} hidden` : ""}</span>
+      <div role="group" aria-label="How results show" style={{ display:"inline-flex", border:`1px solid ${C.border}`, borderRadius:6, overflow:"hidden" }}>
+        {[["focus","One at a time"],["all","All open"]].map(([m,l])=><button key={m} type="button" aria-pressed={mode===m} onClick={()=>setMode(m)} style={{ background:mode===m? `${C.gold}22` : "none", color:mode===m? C.gold : C.mid, border:"none", padding:"4px 10px", fontSize:11.5, cursor:"pointer", fontWeight:mode===m? 700 : 400 }}>{l}</button>)}</div>
+      {mode==="all" && <><button type="button" style={{ ...wbSmallBtn(), padding:"3px 8px", fontSize:11 }} onClick={()=>setOpen(new Set())}>Collapse all</button><button type="button" style={{ ...wbSmallBtn(), padding:"3px 8px", fontSize:11 }} onClick={()=>setOpen(new Set(outs.map(wbResKey)))}>Expand all</button></>}
+      {nHidden>0 && <button type="button" style={{ ...wbSmallBtn(C.teal), padding:"3px 8px", fontSize:11 }} onClick={unhideAll}>Show hidden ({nHidden})</button>}
       <select aria-label="Export all results" value="" disabled={busy} onChange={e=>{ const k=e.target.value; e.target.value=""; if (k) exportAll(k); }} style={{ ...sel, width:"auto", padding:"4px 8px", fontSize:12, marginLeft:"auto" }}>
         <option value="">{busy? "Exporting…" : "Export all results…"}</option><option value="docx">Word (.docx), tables and charts</option><option value="pdf">PDF (print view)</option><option value="tex">LaTeX (.zip for Overleaf)</option><option value="xlsx">Excel (.xlsx), one sheet per result</option><option value="pptx">PowerPoint (.pptx), one slide each</option><option value="csv">CSV, all tables</option></select>
       <button type="button" style={wbSmallBtn()} onClick={onClear}>Clear results</button></div>
     {xmsg && <p role="status" style={{ ...wbNote, margin:0, fontSize:12, color:/failed|blocked|Allow/.test(xmsg)? C.red : C.teal }}>{xmsg}</p>}
-    {outs.map((o,k)=><section key={k} aria-label={o.title} style={{ border:`1px solid ${C.border}`, borderRadius:8, background:C.card, overflow:"hidden" }}>
-      <div style={{ display:"flex", gap:8, alignItems:"center", padding:"7px 12px", background:C.raised, borderBottom:`1px solid ${C.border}` }}>
+    {!outs.length && <p style={{ ...wbNote, margin:"4px 0" }}>Every result is hidden. Press Show hidden to see them again.</p>}
+    {outs.map((o,k)=>{ const op=isOpen(o); return <section key={wbResKey(o)} data-k={wbResKey(o)} aria-label={o.title} style={{ border:`1px solid ${op? C.border : C.border}`, borderRadius:8, background:C.card, overflow:"hidden" }}>
+      <div style={{ display:"flex", gap:8, alignItems:"center", padding:"7px 12px", background:C.raised, borderBottom:op? `1px solid ${C.border}` : "none" }}>
+        <button type="button" aria-expanded={op} onClick={()=>toggle(o)} title={op? "Fold this result" : "Open this result"} style={{ background:"none", border:"none", padding:"0 2px", cursor:"pointer", color:C.mid, fontSize:12, width:16 }}>{op? "▾" : "▸"}</button>
         <button type="button" onClick={()=>goLine(o.line)} title="Select this line in the script" style={{ background:"none", border:"none", padding:0, cursor:"pointer", fontSize:11, color:C.dim, fontFamily:C.code }}>line {o.line}</button>
-        <code style={{ fontSize:12.5, color:C.gold, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", minWidth:0 }}>{o.title}</code></div>
-      <div style={{ padding:"10px 12px", display:"flex", flexDirection:"column", gap:10 }}>
+        <code onClick={()=>toggle(o)} style={{ fontSize:12.5, color:C.gold, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", minWidth:0, flex:1, cursor:"pointer" }}>{o.title}</code>
+        {!op && o.msg && <span style={{ fontSize:11, color:C.dim, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", maxWidth:"40%" }}>{o.msg}</span>}
+        <button type="button" onClick={()=>hide(o)} aria-label={`Hide ${o.title}`} title="Hide this result (it stays hidden on later runs until you press Show hidden)" style={{ background:"none", border:"none", padding:"0 2px", cursor:"pointer", color:C.dim, fontSize:13 }}>✕</button></div>
+      {op && <div style={{ padding:"10px 12px", display:"flex", flexDirection:"column", gap:10 }}>
         {o.blocks.map((b,i)=>{
           if (b.type==="kv") return <dl key={i} style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(170px,1fr))", gap:"4px 16px", margin:0 }}>{b.items.map(([a,v],j)=><div key={j} style={{ display:"flex", justifyContent:"space-between", gap:8, borderBottom:`1px dotted ${C.border}`, padding:"2px 0" }}><dt style={{ fontSize:12, color:C.mid }}>{a}</dt><dd style={{ margin:0, fontSize:12.5, color:C.text, fontWeight:600, fontVariantNumeric:"tabular-nums", textAlign:"right" }}>{String(v)}</dd></div>)}</dl>;
           if (b.type==="text") return <pre key={i} style={{ margin:0, fontFamily:C.code, fontSize:13, color:C.text, whiteSpace:"pre-wrap" }}>{b.text}</pre>;
@@ -575,10 +603,10 @@ function WbResults({ outs, onClear, addDataset, goLine }) {
               </table></div>
             {b.note && <p style={{ ...wbNote, margin:"4px 0 0", fontSize:11.5 }}>{b.note}</p>}</div>;
           return null; })}
-      </div></section>)}
+      </div>}</section>; })}
   </div>;
 }
-function WbFormulas({ datasets, setDatasets, formulas, setFormulas, addDataset, isMobile, startId }) {
+function WbFormulas({ tier="pro", datasets, setDatasets, formulas, setFormulas, addDataset, isMobile, startId }) {
   const ids=Object.keys(datasets); const [dsId,setDsId]=useState(startId && datasets[startId]? startId : ids[0]||"");
   useEffect(()=>{ if (startId && datasets[startId]) setDsId(startId); },[startId]);
   const d=datasets[dsId]; const taRef=useRef(null);
@@ -598,7 +626,7 @@ function WbFormulas({ datasets, setDatasets, formulas, setFormulas, addDataset, 
   const saveScript=()=>{ const name=saveName.trim() || `Script ${lib.length+1}`; const now=new Date().toISOString(); const ex=lib.find(x=>x.name.toLowerCase()===name.toLowerCase());
     const item={ id:ex? ex.id : prjUid(), name, text, at:now, ds:d?.name||"" }; setFormulas(f=>{ const L=Array.isArray(f.__lib)? f.__lib : []; return { ...f, __lib: ex? L.map(x=>x.id===ex.id? item : x) : [item, ...L] }; }); setSaveName(""); flash(ex? `Updated "${name}".` : `Saved "${name}".`); };
   const loadText=(t, label)=>{ setText(t, true); setRes(null); flash(`${label}. Undo puts back what you had.`); };
-  const [res,setRes]=useState(null); const [q,setQ]=useState(""); const [view,setView]=useState("table");
+  const [res,setRes]=useState(null); const [q,setQ]=useState(""); const [view,setView]=useState("table"); const [showLog,setShowLog]=useState(false);
   // running indicator: show it first, let the browser paint, then run (the engine works in one go)
   const [running,setRunning]=useState(null); const [lastRun,setLastRun]=useState(null); const [tick,setTick]=useState(0);
   useEffect(()=>{ if (!running) return; const h=setInterval(()=>setTick(x=>x+1),100); return ()=>clearInterval(h); },[running]);
@@ -606,7 +634,7 @@ function WbFormulas({ datasets, setDatasets, formulas, setFormulas, addDataset, 
   const nCode=text.split("\n").filter(l=>l.trim() && !/^\s*(#|\*|\/\/)/.test(l)).length;
   const ctlRef=useRef(null); const [prog,setProg]=useState(null);
   const run=()=>{ if (!d || running) return; const t0=performance.now(); const ctl={ stop:false, onProgress:(k,tot,ln,note)=>setProg({ k, tot, ln, note }) }; ctlRef.current=ctl; setProg(null); setRunning({ t0, lines:nCode, rows:d.rows.length }); setLastRun(null);
-    requestAnimationFrame(()=>setTimeout(async()=>{ let r; try { r=await fxRunAsync(d, text, { unit, time, datasets }, ctl); } catch(e){ r={ results:[{ line:0, ok:false, error:e.message }], headers:d.headers, rows:d.rows, created:[], outs:[] }; }
+    requestAnimationFrame(()=>setTimeout(async()=>{ let r; try { r=await fxRunAsync(d, text, { unit, time, datasets, tier }, ctl); } catch(e){ r={ results:[{ line:0, ok:false, error:e.message }], headers:d.headers, rows:d.rows, created:[], outs:[] }; }
       try { runNow(r); } finally { const ms=performance.now()-t0; ctlRef.current=null; setRunning(null); setProg(null); setLastRun(lr=>({ ...(lr||{}), ms, stopped:!!r.stopped })); } }, 20)); };
   const stopRun=()=>{ if (ctlRef.current) ctlRef.current.stop=true; };
   useEffect(()=>()=>{ if (ctlRef.current) ctlRef.current.stop=true; },[]);
@@ -687,11 +715,12 @@ function WbFormulas({ datasets, setDatasets, formulas, setFormulas, addDataset, 
           {res && ok && !res.created.length && !res.changed && res.results.some(r=>!r.stata) && <button type="button" style={wbSmallBtn(C.teal)} onClick={()=>{ setDatasets(ds=>({ ...ds, [dsId]:{ ...ds[dsId], headers:res.headers, rows:res.rows, updated:new Date().toISOString() } })); setRes(null); }}>Save changes to this dataset</button>}
         </div>
         {res && <div style={{ margin:"10px 0", display:"flex", flexDirection:"column", gap:3, maxHeight:180, overflowY:"auto" }} aria-live="polite">
-          {res.results.map((r,i)=><div key={i} onClick={()=>goLine(r.line)} title="Click to select this line in the box" style={{ fontSize:12, color:r.ok? C.teal : C.red, cursor:"pointer" }}>Line {r.line}: {r.ok? (r.cmd? r.msg : `${r.name} ${r.created? "created" : "replaced"} · ${r.filled.toLocaleString()} of ${r.n.toLocaleString()} rows have a value`) : `${r.name? r.name+": " : ""}${r.error}`}</div>)}
+          {(()=>{ const nOk=res.results.filter(r=>r.ok).length; return nOk>0 && <button type="button" onClick={()=>setShowLog(v=>!v)} aria-expanded={showLog} style={{ background:"none", border:"none", padding:0, cursor:"pointer", fontSize:12, color:C.mid, textAlign:"left" }}>{showLog? "▾" : "▸"} {nOk} line{nOk===1? "" : "s"} OK{res.results.length>nOk? `, ${res.results.length-nOk} with errors (shown below)` : ""} · {showLog? "hide" : "show"} details</button>; })()}
+          {res.results.filter(r=>showLog || !r.ok).map((r,i)=><div key={i} onClick={()=>goLine(r.line)} title="Click to select this line in the box" style={{ fontSize:12, color:r.ok? C.teal : C.red, cursor:"pointer" }}>Line {r.line}: {r.ok? (r.cmd? r.msg : `${r.name} ${r.created? "created" : "replaced"} · ${r.filled.toLocaleString()} of ${r.n.toLocaleString()} rows have a value`) : `${r.name? r.name+": " : ""}${r.error}`}</div>)}
           {res.results.some(r=>r.ok) && !ok && <div style={{ fontSize:12, color:C.mid }}>Fix the lines in red before saving.</div>}
         </div>}
         <div role="tablist" aria-label="Output" style={{ display:"flex", gap:4, borderBottom:`1px solid ${C.border}`, margin:"6px 0 10px" }}>
-          {[["results",`Results${res && res.outs && res.outs.length? ` (${res.outs.length})` : ""}`],["table","Table"]].map(([k,l])=><button key={k} type="button" role="tab" aria-selected={view===k} onClick={()=>setView(k)} style={{ background:"none", border:"none", borderBottom:`2px solid ${view===k? C.gold : "transparent"}`, color:view===k? C.text : C.mid, fontWeight:view===k? 700 : 500, padding:"6px 12px", cursor:"pointer", fontSize:13 }}>{l}</button>)}
+          {[["results",`Results${res && res.outs && res.outs.some(o=>o.blocks.length)? ` (${res.outs.filter(o=>o.blocks.length).length})` : ""}`],["table","Table"]].map(([k,l])=><button key={k} type="button" role="tab" aria-selected={view===k} onClick={()=>setView(k)} style={{ background:"none", border:"none", borderBottom:`2px solid ${view===k? C.gold : "transparent"}`, color:view===k? C.text : C.mid, fontWeight:view===k? 700 : 500, padding:"6px 12px", cursor:"pointer", fontSize:13 }}>{l}</button>)}
         </div>
         {running && <div role="status" style={{ display:"flex", gap:8, alignItems:"center", padding:"10px 12px", margin:"0 0 8px", border:`1px dashed ${C.gold}`, borderRadius:6, color:C.text, fontSize:12.5 }}><span aria-hidden="true" style={{ width:14, height:14, border:`2px solid ${C.gold}`, borderRightColor:"transparent", borderRadius:"50%", display:"inline-block", animation:"wbspin .7s linear infinite" }}/>Running your script… results will appear here.</div>}
         {view==="results"? <WbResults outs={res && res.outs} onClear={()=>setRes(r=>r? { ...r, outs:[] } : r)} addDataset={addDataset} goLine={goLine}/>
@@ -901,7 +930,7 @@ function WbCoding({ coding, setCoding, datasets, addDataset, isMobile }) {
   );
 }
 // ── Workbench shell ──
-function Workbench({ onClose, datasets, setDatasets, formulas, setFormulas, coding, setCoding, optim, setOptim, onChart, onImpact, basketTable, startTab="datasets" }) {
+function Workbench({ onClose, datasets, setDatasets, formulas, setFormulas, coding, setCoding, optim, setOptim, onChart, onImpact, basketTable, startTab="datasets", tier="pro" }) {
   const isMobile=useIsMobile(); const [tab,setTab]=useState(startTab); const [fxStart,setFxStart]=useState(null); const [toast,setToast]=useState(""); const [full,setFull]=useState(false);
   useEffect(()=>{ const k=(e)=>{ if (e.key==="Escape") onClose(); }; window.addEventListener("keydown",k); return ()=>window.removeEventListener("keydown",k); },[onClose]);
   const addDataset=(d)=>{ const id=prjUid(); const now=new Date().toISOString(); setDatasets(ds=>({ ...ds, [id]:{ id, created:now, updated:now, ...d } })); setToast(`Saved "${d.name}" to Datasets.`); setTimeout(()=>setToast(""), 3500); return id; };
@@ -925,7 +954,7 @@ function Workbench({ onClose, datasets, setDatasets, formulas, setFormulas, codi
         <div style={{ flex:1, overflowY:"auto", padding:isMobile?12:20 }}>
           <div style={{ display:tab==="datasets"?"block":"none" }}><WbDatasets datasets={datasets} setDatasets={setDatasets} onChart={onChart} onImpact={onImpact} basketTable={basketTable} isMobile={isMobile} onOpen={go}/></div>
           <div style={{ display:tab==="pdf"?"block":"none" }}><WbPdf addDataset={addDataset} isMobile={isMobile}/></div>
-          {tab==="formulas" && <WbFormulas datasets={datasets} setDatasets={setDatasets} formulas={formulas} setFormulas={setFormulas} addDataset={addDataset} isMobile={isMobile} startId={fxStart}/>}
+          {tab==="formulas" && <WbFormulas datasets={datasets} setDatasets={setDatasets} formulas={formulas} setFormulas={setFormulas} addDataset={addDataset} isMobile={isMobile} startId={fxStart} tier={tier}/>}
           {tab==="combine" && <WbCombine datasets={datasets} addDataset={addDataset} basketTable={basketTable} isMobile={isMobile}/>}
           <div style={{ display:tab==="optimize"?"block":"none" }}><WbOptimize datasets={datasets} addDataset={addDataset} optim={optim} setOptim={setOptim} isMobile={isMobile}/></div>
           <div style={{ display:tab==="coding"?"block":"none" }}><WbCoding coding={coding} setCoding={setCoding} datasets={datasets} addDataset={addDataset} isMobile={isMobile}/></div>
@@ -941,7 +970,7 @@ function Workbench({ onClose, datasets, setDatasets, formulas, setFormulas, codi
 const VAULT_CATS = [["micro", "Micro", "Records of households, firms or people"], ["macro", "Macro", "Country, regional or sector totals"], ["qualitative", "Qualitative", "Interviews, text, codes, categories"],
   ["quantitative", "Quantitative", "Numbers and measurements"], ["primary", "Primary", "Collected first-hand"], ["secondary", "Secondary", "Compiled from other sources"]];
 const VAULT_CAT = Object.fromEntries(VAULT_CATS.map(([id, label]) => [id, label]));
-const VAULT_PLANS = [["free", "Free"], ["pro", "Pro"], ["enterprise", "Enterprise"]];
+const VAULT_PLANS = [["free", "Free"], ["pro", "Pro"], ["premium", "Premium"]];
 const vaultCall = async (method, path, body) => { const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }); let j = null; try { j = await r.json(); } catch (e) { j = null; }
   if (!r.ok) throw new Error((j && j.error) || `Server error ${r.status}`); return j; };
 const vaultUpload = async (id, file, note) => { const q = `name=${encodeURIComponent(file.name)}&type=${encodeURIComponent(file.type || "")}&note=${encodeURIComponent(note || "")}`;
@@ -972,4 +1001,4 @@ function VSwitch({ on, onChange, label, disabled, small }) {
 const vaultChip = (txt, col, off) => <span key={txt} style={{ display: "inline-block", fontSize: 11, padding: "1px 7px", borderRadius: 10, border: `1px solid ${off ? C.border : `${col}66`}`, color: off ? C.dim : col, background: off ? "transparent" : `${col}14`, textDecoration: off ? "line-through" : "none", marginRight: 4, marginBottom: 2, whiteSpace: "nowrap" }}>{txt}</span>;
 const vaultAudience = (a) => { const p = (a?.plans || []).map(x => (VAULT_PLANS.find(y => y[0] === x) || [x, x])[1]); const u = (a?.users || []).length; return [p.join(", "), u ? `${u} named user${u > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") || "Nobody yet"; };
 
-export { VAULT_CAT, VAULT_CATS, VAULT_PLANS, VAULT_STATE, VSwitch, WbGrid, WbMax, Workbench, vaultAudience, vaultCall, vaultChip, vaultFile, vaultIsTabular, vaultKindIcon, vaultSaveTable, vaultSize, vaultStoreTables, vaultUpload, vaultWhen, wbCell, wbCopy, wbH, wbNote, wbSmallBtn };
+export { WB_DATA_ACCEPT, wbReadDataFiles, VAULT_CAT, VAULT_CATS, VAULT_PLANS, VAULT_STATE, VSwitch, WbGrid, WbMax, Workbench, vaultAudience, vaultCall, vaultChip, vaultFile, vaultIsTabular, vaultKindIcon, vaultSaveTable, vaultSize, vaultStoreTables, vaultUpload, vaultWhen, wbCell, wbCopy, wbH, wbNote, wbSmallBtn };

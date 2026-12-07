@@ -1,7 +1,7 @@
 // ui/snapshots.js — "My snapshots": saved charts, downloadable in any picture type
 import { useEffect, useState } from "react";
 import { EXT, IMG_FORMATS, SNAP, blobToCanvas, canvasToFile, downloadBlob, safeName } from "../core/imageExport";
-import { C } from "../core/theme";
+import { C, vh } from "../core/theme";
 
 function SnapThumb({ id, alt }) {
   const [url, setUrl] = useState(null);
@@ -21,7 +21,7 @@ function SnapshotGallery({ onClose }) {
   const sel = { background: C.card, color: C.text, border: `1px solid ${C.border}`, borderRadius: 6, padding: "4px 6px", fontSize: 11.5 };
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="snap-title" style={{ position: "fixed", inset: 0, background: C.overlay || "rgba(0,0,0,.6)", zIndex: 440, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-      <div style={{ background: C.surface, border: `1px solid ${C.borderHi}`, borderRadius: 10, width: "100%", maxWidth: 900, maxHeight: "90vh", overflow: "auto", padding: "18px 20px", boxShadow: C.shadow }}>
+      <div style={{ background: C.surface, border: `1px solid ${C.borderHi}`, borderRadius: 10, width: "100%", maxWidth: 900, maxHeight: vh(90), overflow: "auto", padding: "18px 20px", boxShadow: C.shadow }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h2 id="snap-title" style={{ fontSize: 16, margin: 0, color: C.text }}>My snapshots</h2>
           <button type="button" onClick={onClose} aria-label="Close" style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: 6, color: C.mid, cursor: "pointer", padding: "4px 9px" }}>✕</button>

@@ -1,5 +1,6 @@
 // dashboard/Dashboard.js — split from App.js (code unchanged; only imports and exports were added)
 import { ProjectChat, getSeen } from "../ui/chatkit";
+import { Logo } from "../ui/Logo";
 import { ecoMissingReport, ecoPadSeries } from "../analysis/missing";
 import { NewsButton } from "../ui/news";
 import { SnapshotGallery } from "../ui/snapshots";
@@ -8,21 +9,22 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Leg
 import { AGG_METHODS, IMPUTE_METHODS, NORM_METHODS, TRANSFORMS, applyTransform, buildComposite, dagBackdoorSet, dagHasCycle, downloadDAG, exportChart, generateEcoScopeAnalysis, histogram, imputeData, normalCurve, olsRegression, skewNormalCurve, summaryStats } from "../analysis/stats";
 import { ALL_SRCS_MAP, cacheClearPrefix, fetchData, fmtVal, useIsMobile } from "../core/fetch";
 import { US, openIesgi } from "../core/store";
-import { ACCENT, C, COUNTRIES, CURRENT_YEAR, Ico, PLANS, PRO_SOURCES, YEARS, applyTheme, getValueColor, globalCSS, ink } from "../core/theme";
+import { ACCENT, C, COUNTRIES, CURRENT_YEAR, Ico, PRO_SOURCES, YEARS, applyTheme, getValueColor, globalCSS, ink, planOf, vh } from "../core/theme";
+const FinanceLab = React.lazy(() => import("../finance/FinanceLab").then(m => ({ default: m.FinanceLab })));
 import { MACRO_SOURCES, MICRO_SOURCES } from "../data/sources";
 import { meDagImplications, meDiscover, meStationary } from "../impact/estimators";
 import { ImpactLab, SupportChat, ciFmtDay, ciFmtTime } from "../impact/tabs";
-import { ExportMenu, UpgradeModal, btn, card, csvToSeries, detectTimeColumn, ecoPanelInfo, ecoTimeCmp, inp, parseCSV, pill, sel } from "../ui/login";
+import { ExportMenu, UpgradeModal, btn, card, csvToSeries, detectTimeColumn, ecoPanelInfo, ecoTimeCmp, inp, pill, sel } from "../ui/login";
 import { CustomTip, Settings, UpgradeRequestModal } from "../ui/settings";
 import { VaultBrowser } from "../vault/vault";
 import { prjDiff, prjLocalKey, prjLocalLoad, prjLocalSave, prjSame, prjToJSON, prjUid, wbDownload } from "../workbench/export";
 import { PRJ_BIG_CELLS, prjBigKey, prjCells, prjIdb, prjLite } from "../workbench/storage";
 import { DashStudio, PanelImportModal, ProjectsModal } from "../workbench/tools";
-import { Workbench } from "../workbench/workbench";
+import { Workbench, WB_DATA_ACCEPT, wbReadDataFiles } from "../workbench/workbench";
 
 // <<< WORKBENCH AND PROJECTS <<<
 
-function Dashboard({user, onLogout}) {
+function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
   const [settings,setSettings]=useState(user.settings||{defaultCountry:"GH",fredKey:"",anthropicKey:"",theme:"dark"});
   const [showSettings,setShowSettings]=useState(false);
   const [showUserMenu,setShowUserMenu]=useState(false);
@@ -66,7 +68,7 @@ function Dashboard({user, onLogout}) {
   const isMobile=useIsMobile();
   const isResizing=useRef(false);
   const T=useMemo(()=>({...applyTheme(settings.theme||"dark")}), [settings.theme]);
-  const plan=PLANS[liveUser.plan||"free"]||PLANS.free;
+  const plan=planOf(liveUser); const tier=plan.tier; const minYear=CURRENT_YEAR-plan.maxYears;
 
   const startResize=useCallback((e)=>{
     isResizing.current=true;
@@ -146,7 +148,7 @@ function Dashboard({user, onLogout}) {
   // Data import
   const [importedData,setImportedData]=useState(null); // {series:{name:[{year,value}]}, freq, timeName}
   const [showImport,setShowImport]=useState(false);
-  const [showImpact,setShowImpact]=useState(false);
+  const [showImpact,setShowImpact]=useState(false); const [showFinance,setShowFinance]=useState(false);
   const [importedRaw,setImportedRaw]=useState(null); // raw table of the last CSV imported into EcoScope (for the Impact Lab)
   const [dagMode,setDagMode]=useState("manual"); // manual|auto
   const [dagOpt,setDagOpt]=useState({ method:"pc", alpha:0.05, stationary:true, maxLag:2 }); const [dagDiag,setDagDiag]=useState(null);
@@ -224,7 +226,7 @@ function Dashboard({user, onLogout}) {
       const vd = src.vars.find(v=>v.code===item.varCode);
       if(!vd) return [];
       const cc2 = src.countryFixed || countryCode;
-      const out = await fetchData(src.id, vd, cc2, startYear, endYear, apiKeys);
+      const out = await fetchData(src.id, vd, cc2, Math.max(startYear, minYear), endYear, apiKeys);
       // Monthly/daily market series (Yahoo) are averaged to years when the chart is annual, so they line up with annual sources
       if(freq==="annual" && Array.isArray(out) && out.some(d=>typeof d.year==="string" && /^\d{4}-/.test(d.year))){
         const by={}; out.forEach(d=>{ const y=parseInt(String(d.year).slice(0,4)); if(d.value!=null&&!isNaN(d.value)){ (by[y]=by[y]||[]).push(d.value); } });
@@ -257,7 +259,7 @@ function Dashboard({user, onLogout}) {
     } else { setCmpRawData([]); setCmpMultiData({}); }
 
     setLoading(false);
-  },[varBasket,effCountry,startYear,endYear,cmpOn,cmpCountry,settings.fredKey,importedData,freq]);
+  },[varBasket,effCountry,startYear,endYear,cmpOn,cmpCountry,settings.fredKey,importedData,freq,minYear]);
 
   useEffect(()=>{loadData();},[loadData]);
 
@@ -857,11 +859,15 @@ function Dashboard({user, onLogout}) {
 
   // >>> PROJECT STATE (generated from engine/dash_projects.jsx) >>>
   // ══ PROJECTS, HISTORY AND WORKBENCH STATE ══
-  const [datasets,setDatasets]=useState({}); const [impactSeed,setImpactSeed]=useState(null); const [formulas,setFormulas]=useState({}); const [coding,setCoding]=useState(null); const [optim,setOptim]=useState(null);
+  const [datasets,setDatasetsRaw]=useState({}); const [impactSeed,setImpactSeed]=useState(null); const [formulas,setFormulas]=useState({}); const [coding,setCoding]=useState(null); const [optim,setOptim]=useState(null);
+  // Free keeps up to plan.maxDatasets saved datasets; adding more asks for Pro (opening a project never blocks)
+  const maxDs=plan.maxDatasets;
+  const setDatasets=useCallback((upd)=>{ setDatasetsRaw(prev=>{ const next=typeof upd==="function"? upd(prev) : upd; const a=Object.keys(prev).length, b=Object.keys(next||{}).length;
+    if(b>a && b>maxDs){ setTimeout(()=>setUpgradeModal({feature:`More than ${maxDs} saved datasets`,requiredPlan:"pro"}),0); return prev; } return next; }); },[maxDs]);
   const [showWorkbench,setShowWorkbench]=useState(null); // null | tab name
   // Data Vault: datasets the administrator publishes to this user's plan (or to this user)
   const [vaultInfo,setVaultInfo]=useState(null);
-  // "Analyse in EcoScope" on the IESGI platform opens /?vault=<dataset id>
+  // "Analyse in EcoScope" on the IESGDI platform opens /?vault=<dataset id>
   const [vaultStart]=useState(()=>{ try { const v=new URLSearchParams(window.location.search).get("vault"); if(v){ const u=new URL(window.location.href); u.searchParams.delete("vault"); window.history.replaceState(null,"",u.pathname+u.search+u.hash); } return v||null; } catch(e){ return null; } });
   const [showVault,setShowVault]=useState(!!vaultStart);
   useEffect(()=>{ let alive=true; const get=()=>fetch("/api/library").then(r=>r.ok?r.json():null).then(j=>{ if(alive&&j) setVaultInfo({ name:j.name, n:(j.datasets||[]).length }); }).catch(()=>{});
@@ -900,8 +906,8 @@ function Dashboard({user, onLogout}) {
     setShowComposite(!!s.showComposite); setCompWeights(s.compWeights||[1]); setCompNorm(s.compNorm); setCompAgg(s.compAgg); setCompBasis(s.compBasis||"raw"); setAnalysisTab(s.analysisTab);
     setDagEdges(s.dagEdges||[]); setDagTreatment(s.dagTreatment??0); setDagOutcome(s.dagOutcome??1); setDagPositions(s.dagPositions||{}); setDagMode(s.dagMode||"manual"); if (s.dagOpt) setDagOpt(s.dagOpt);
     setUnobservedNodes(new Set(s.unobservedNodes||[])); setHiddenChartVars(new Set(s.hiddenChartVars||[]));
-    const ds0=s.datasets||{}; setDatasets(Object.fromEntries(Object.entries(ds0).map(([k,d])=>[k, d && d.big && !Array.isArray(d.rows)? { ...d, rows:[], loading:true } : d])));
-    Object.entries(ds0).forEach(([k,d])=>{ if (d && d.big && !Array.isArray(d.rows)) hydrate(d.id||k, v=>setDatasets(cur=>cur[k]? { ...cur, [k]:{ ...cur[k], rows:v.rows, headers:v.headers||cur[k].headers, loading:false } } : cur), ()=>setDatasets(cur=>cur[k]? { ...cur, [k]:{ ...cur[k], loading:false, missing:true } } : cur)); });
+    const ds0=s.datasets||{}; setDatasetsRaw(Object.fromEntries(Object.entries(ds0).map(([k,d])=>[k, d && d.big && !Array.isArray(d.rows)? { ...d, rows:[], loading:true } : d])));
+    Object.entries(ds0).forEach(([k,d])=>{ if (d && d.big && !Array.isArray(d.rows)) hydrate(d.id||k, v=>setDatasetsRaw(cur=>cur[k]? { ...cur, [k]:{ ...cur[k], rows:v.rows, headers:v.headers||cur[k].headers, loading:false } } : cur), ()=>setDatasets(cur=>cur[k]? { ...cur, [k]:{ ...cur[k], loading:false, missing:true } } : cur)); });
     setFormulas(s.formulas||{}); setCoding(s.coding||null); setOptim(s.optim||null); setDash(s.dash||null);
     setTimeout(()=>{ applying.current=false; }, 0); };
   const actKey=`ecoscope_active_project_${user.username}`;
@@ -989,11 +995,11 @@ function Dashboard({user, onLogout}) {
   };
   const activeProject=projects.find(p=>p.id===activeId);
   // ── help assistant: what the user is looking at, and screens it can open ──
-  useEffect(()=>{ try { window.__ecoHelpContext={ screen: showWorkbench? `Data Workbench (${showWorkbench})` : showImpact? "Policy Impact Lab" : showDash? "Dashboards" : showVault? "Data Vault" : showSettings? "Settings" : "Main chart",
+  useEffect(()=>{ try { window.__ecoHelpContext={ screen: showWorkbench? `Data Workbench (${showWorkbench})` : showImpact? "Policy Impact Lab" : showFinance? "Financial Engineering Lab" : showDash? "Dashboards" : showVault? "Data Vault" : showSettings? "Settings" : "Main chart",
       sources:[...new Set(varBasket.map(b=>b.sourceName))], variables:varBasket.map(b=>b.name||b.code), country:cc&&cc.name, years:`${startYear}-${endYear}`, chart:chartType, view:viewMode, sidebar_tab:analysisTab,
       transform:transform!=="none"? transform : "", plan:(user.plan||"free"), role:user.role, project:activeProject? `${activeProject.name} (${activeProject.role})` : "" }; } catch(e){} });
   useEffect(()=>{ const WB={ open_workbench:"datasets", open_formulas:"formulas", open_merge:"combine", open_optimize:"optimize", open_pdf_tables:"pdf", open_coding:"coding", open_regression:"formulas" };
-    const h=(e)=>{ const a=e.detail; if (WB[a]) setShowWorkbench(WB[a]); else if (a==="open_impact") setShowImpact(true); else if (a==="open_dashboards") setShowDash(true); else if (a==="open_vault") setShowVault(true);
+    const h=(e)=>{ const a=e.detail; if (WB[a]) setShowWorkbench(WB[a]); else if (a==="open_impact") setShowImpact(true); else if (a==="open_finance") setShowFinance(true); else if (a==="open_org") { if (orgMode&&onOrgNav) onOrgNav("home"); } else if (a==="open_dashboards") setShowDash(true); else if (a==="open_vault") setShowVault(true);
       else if (a==="open_projects") setShowProjects("projects"); else if (a==="open_snapshots") setShowSnaps(true); else if (a==="open_settings") openSettings(); else if (a==="open_import") setShowImport(true);
       else if (a==="open_dag") setAnalysisTab("dag"); else if (a==="open_composite") setAnalysisTab("composite"); };
     window.addEventListener("ecoscope-help-action",h); return ()=>window.removeEventListener("ecoscope-help-action",h); });
@@ -1017,21 +1023,21 @@ function Dashboard({user, onLogout}) {
   // <<< PROJECT STATE <<<
 
   return (
-    <div style={{background:T.bgGrad||T.bg,minHeight:"100vh",fontFamily:C.font,color:T.text,display:"flex",flexDirection:"column",height:"100vh",overflow:"hidden"}}>
+    <div style={{background:T.bgGrad||T.bg,minHeight:vh(100),fontFamily:C.font,color:T.text,display:"flex",flexDirection:"column",height:vh(100),overflow:"hidden"}}>
 
       {/* HEADER */}
-      <header style={{background:T.surface,borderBottom:`1px solid ${T.border}`,padding:isMobile?"10px 12px":"10px 20px",display:"flex",alignItems:"center",justifyContent:"space-between",flexShrink:0,zIndex:10}}>
-        <div style={{display:"flex",alignItems:"center",gap:isMobile?8:12}}>
+      <header style={{background:T.surface,borderBottom:`1px solid ${T.border}`,padding:isMobile?"8px 10px":"10px 20px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexShrink:0,zIndex:300,position:"relative",maxWidth:"100vw",minWidth:0}}>
+        <div style={{display:"flex",alignItems:"center",gap:isMobile?8:12,minWidth:0,flexShrink:0}}>
           {isMobile&&<button onClick={()=>setSidebarOpen(o=>!o)} style={{background:C.gold,border:"none",cursor:"pointer",padding:9,borderRadius:6,display:"flex",flexDirection:"column",gap:4,flexShrink:0}}><span style={{display:"block",width:18,height:2,background:C.onGold,borderRadius:2}}/><span style={{display:"block",width:18,height:2,background:C.onGold,borderRadius:2}}/><span style={{display:"block",width:18,height:2,background:C.onGold,borderRadius:2}}/></button>}
-          <div style={{width:32,height:32,background:`${C.gold}`,borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",fontSize:15,color:C.onGold,fontWeight:700}}>◈</div>
-          <div>
+          <Logo size={32}/>
+          <div style={{display:isMobile&&window.innerWidth<420?"none":"block"}}>
             <div style={{fontSize:15,fontWeight:700,letterSpacing:"-0.3px",lineHeight:1}}>EcoScope</div>
             {!isMobile&&<div style={{fontSize:10,color:C.dim,fontFamily:C.mono,letterSpacing:"0.08em"}}>GLOBAL ECONOMIC INTELLIGENCE</div>}
           </div>
-          <div style={{width:1,height:28,background:C.border,margin:"0 6px"}}/>
+          {!isMobile&&<div style={{width:1,height:28,background:C.border,margin:"0 6px"}}/>}
           {!isMobile&&<div style={{fontSize:11,color:C.dim,fontFamily:C.mono}}>{[...new Set(varBasket.map(b=>b.sourceName))].join(" + ")} · {cc.flag} {cc.name} · {varBasket.length? currentVar.name.substring(0,30) : "no variable selected"}{varBasket.length>1?` +${varBasket.length-1}`:""} · {startYear}–{endYear}</div>}
         </div>
-        <div style={{display:"flex",alignItems:"center",gap:8,position:"relative"}}>
+        <div style={{display:"flex",alignItems:"center",gap:isMobile?6:8,position:"relative",minWidth:0}}>
           {/* Project chip: current project and save status */}
           <button type="button" onClick={()=>setShowProjects("projects")} title={`Project: ${activeProject?.name||"none"} · ${saveState}. Click for projects and history.`} aria-label={`Projects. Current project ${activeProject?.name||"none"}. ${saveState}`}
             style={{display:"flex",alignItems:"center",gap:6,background:"none",border:`1px solid ${C.border}`,borderRadius:6,color:C.text,cursor:"pointer",padding:isMobile?"7px 9px":"6px 10px",fontSize:12,maxWidth:isMobile?120:260}}>
@@ -1045,20 +1051,20 @@ function Dashboard({user, onLogout}) {
           {showChat&&activeProject&&<ProjectChat project={activeProject} me={user.username} onClose={()=>setShowChat(false)} onSeen={()=>setChatUnread(false)}/>}
           <NewsButton username={user.username} compact={isMobile}/>
           {/* Global reload button */}
-          <button onClick={forceRefresh} disabled={loading} title="Reload data" style={{background:"none",border:`1px solid ${loading?C.teal:C.border}`,borderRadius:6,color:loading?C.teal:C.mid,cursor:loading?"wait":"pointer",padding:isMobile?"7px 9px":"7px 11px",fontSize:isMobile?13:12,display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
+          {!isMobile&&<button onClick={forceRefresh} disabled={loading} title="Reload data" style={{background:"none",border:`1px solid ${loading?C.teal:C.border}`,borderRadius:6,color:loading?C.teal:C.mid,cursor:loading?"wait":"pointer",padding:isMobile?"7px 9px":"7px 11px",fontSize:isMobile?13:12,display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
             <span style={{display:"inline-block",animation:loading?"spin 0.8s linear infinite":"none"}}>↻</span>
             {!isMobile&&<span style={{fontFamily:C.mono,fontSize:11}}>{loading?"Loading…":"Reload"}</span>}
-          </button>
+          </button>}
           {/* User avatar button */}
           <div style={{position:"relative"}}>
-            <button onClick={()=>setShowUserMenu(v=>!v)} style={{display:"flex",alignItems:"center",gap:8,background:C.card,border:`1px solid ${showUserMenu?C.gold:C.border}`,borderRadius:6,padding:"5px 14px 5px 6px",cursor:"pointer",transition:"border-color .15s"}}>
+            <button onClick={()=>setShowUserMenu(v=>!v)} aria-label={`Account menu for ${user.username}`} aria-expanded={showUserMenu} style={{display:"flex",alignItems:"center",gap:8,background:C.card,border:`1px solid ${showUserMenu?C.gold:C.border}`,borderRadius:6,padding:isMobile?"4px":"5px 14px 5px 6px",cursor:"pointer",transition:"border-color .15s"}}>
               <div style={{width:26,height:26,borderRadius:"50%",background:user.avatarColor||C.gold,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,color:"#0b0e14",flexShrink:0}}>{user.initials||"U"}</div>
-              <span style={{color:T.text,fontSize:12,fontFamily:C.mono,fontWeight:600}}>{user.username}</span>
+              {!isMobile&&<><span style={{color:T.text,fontSize:12,fontFamily:C.mono,fontWeight:600}}>{user.username}</span>
               <span style={{background:plan.color,color:C.onGold,borderRadius:4,padding:"1px 6px",fontSize:10,fontWeight:700,fontFamily:C.mono,marginLeft:4}}>{plan.badge}</span>
-              <span style={{color:C.mid,fontSize:10,marginLeft:2}}>{showUserMenu?"▲":"▼"}</span>
+              <span style={{color:C.mid,fontSize:10,marginLeft:2}}>{showUserMenu?"▲":"▼"}</span></>}
             </button>
             {showUserMenu&&(
-              <div style={{position:"fixed",top:60,right:isMobile?8:20,left:isMobile?8:"auto",background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:8,padding:"6px",minWidth:isMobile?"auto":220,boxShadow:C.shadow,zIndex:300}}>
+              <div style={{position:"fixed",top:isMobile?56:60,right:isMobile?8:20,left:isMobile?8:"auto",background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:8,padding:"6px",minWidth:isMobile?"auto":220,maxHeight:`calc(${vh(100)} - ${isMobile?66:72}px)`,overflowY:"auto",overscrollBehavior:"contain",boxShadow:C.shadow,zIndex:300}}>
                 {/* Signed in as */}
                 <div style={{padding:"10px 14px 10px",borderBottom:`1px solid ${C.border}`,marginBottom:4}}>
                   <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:6}}>
@@ -1068,6 +1074,7 @@ function Dashboard({user, onLogout}) {
                 </div>
                 {/* Menu items */}
                 {[
+                  ...(isMobile?[{icon:<span aria-hidden="true">↻</span>,label:loading?"Loading…":"Reload data",action:()=>{ forceRefresh(); setShowUserMenu(false); }},null]:[]),
                   {icon:<Ico n="user"/>,label:"Account",action:()=>openSettings("account")},
                   {icon:<Ico n="lock"/>,label:"Password & security",action:()=>openSettings("security")},
                   {icon:<Ico n="globe"/>,label:"Data sources",action:()=>openSettings("sources")},
@@ -1078,13 +1085,17 @@ function Dashboard({user, onLogout}) {
                   {icon:<Ico n="clipboard"/>,label:"History and restore",action:()=>{setShowProjects("history");setShowUserMenu(false);}},
                   {icon:<Ico n="sheet"/>,label:"Data Workbench",action:()=>{setShowWorkbench("datasets");setShowUserMenu(false);}},
                   {icon:<Ico n="dash"/>,label:"Dashboards",action:()=>{setShowDash(true);setShowUserMenu(false);}},
+                  ...(plan.finance!=="none"?[{icon:<Ico n="chart"/>,label:"Financial Engineering Lab",action:()=>{setShowFinance(true);setShowUserMenu(false);}}]:[]),
+                  ...(!orgMode||plan.impact?[{icon:<Ico n="compare"/>,label:"Policy Impact Lab",action:()=>{setShowImpact(true);setShowUserMenu(false);}}]:[]),
+                  ...(orgMode&&onOrgNav?[{icon:<Ico n="building"/>,label:"Organisation home",action:()=>{ setShowUserMenu(false); onOrgNav("home"); }}]:[]),
+                  ...(liveUser.role==="deputy"?[{icon:<Ico n="lock"/>,label:"Back to the admin panel",action:()=>{ try{sessionStorage.removeItem("eco_deputy_ws");}catch(e){} window.location.reload(); }}]:[]),
                   null,
-                  {icon:<Ico n="arrowup"/>,label:"Request plan upgrade",action:()=>{setShowUpgradeReq(true);setShowUserMenu(false);}},
+                  ...(orgMode?[]:[{icon:<Ico n="arrowup"/>,label:"Request plan upgrade",action:()=>{setShowUpgradeReq(true);setShowUserMenu(false);}}]),
                   {icon:<Ico n="message"/>,label:"Help & support chat",action:()=>openSupport("assistant")},
                   null,
-                  {icon:<Ico n="globe"/>,label:"IESGI open data",action:()=>{openIesgi("/data");setShowUserMenu(false);}},
-                  {icon:<Ico n="sheet"/>,label:"Contribute data to IESGI",action:()=>{openIesgi("/data/contribute");setShowUserMenu(false);}},
-                  {icon:<Ico n="settings"/>,label:"IESGI API keys and organisations",action:()=>{openIesgi("/data/me");setShowUserMenu(false);}},
+                  {icon:<Ico n="globe"/>,label:"IESGDI open data",action:()=>{openIesgi("/data");setShowUserMenu(false);}},
+                  {icon:<Ico n="sheet"/>,label:"Contribute data to IESGDI",action:()=>{openIesgi("/data/contribute");setShowUserMenu(false);}},
+                  {icon:<Ico n="settings"/>,label:"IESGDI API keys and organisations",action:()=>{openIesgi("/data/me");setShowUserMenu(false);}},
                   null,
                   {icon:"←",label:"Sign Out",action:onLogout,danger:true},
                 ].map((item,i)=> item===null
@@ -1133,7 +1144,6 @@ function Dashboard({user, onLogout}) {
           {/* IMPORT DATA BUTTON */}
           <div style={{padding:"12px 10px 4px"}}>
             <button onClick={()=>setShowImport(true)} style={{...btn(C.gold),background:"transparent",color:C.text,border:`1px solid ${C.borderHi}`,width:"100%",padding:"8px",fontSize:12}}><Ico n="arrowup"/> Import Your Data</button>
-            <button type="button" onClick={()=>setShowWorkbench("pdf")} style={{...btn(C.gold),background:"transparent",color:C.text,border:`1px solid ${C.border}`,width:"100%",padding:"7px",fontSize:12,marginTop:6}} title="Tables from PDFs, formulas, qualitative coding, saved datasets"><Ico n="sheet"/> Data Workbench</button>
             {importedData&&<div style={{marginTop:6,padding:"6px 8px",background:`${C.cyan}12`,border:`1px solid ${C.cyan}33`,borderRadius:6,display:"flex",alignItems:"center",justifyContent:"space-between"}}><span style={{color:C.cyan,fontSize:10,fontFamily:C.mono}}>✓ {Object.keys(importedData.series).length} cols · {importedData.freq}</span><button onClick={()=>{setImportedData(null);}} style={{background:"none",border:"none",color:C.red,cursor:"pointer",fontSize:11}}>✕</button></div>}
           </div>
 
@@ -1551,8 +1561,8 @@ function Dashboard({user, onLogout}) {
           <div style={{padding:"10px 12px",borderTop:`1px solid ${C.border}`,flexShrink:0}}>
             <div style={{fontSize:10,color:C.dim,fontFamily:C.mono,letterSpacing:"0.12em",textTransform:"uppercase",marginBottom:7}}>Year Range</div>
             <div style={{display:"flex",gap:7,alignItems:"center"}}>
-              <select value={startYear} onChange={e=>setStartYear(+e.target.value)} style={{...sel,padding:"6px 7px",fontSize:11,flex:1}}>
-                {YEARS.map(y=><option key={y} value={y}>{y}</option>)}
+              <select aria-label="First year" value={startYear} onChange={e=>{ const v=+e.target.value; if(v<minYear){ setUpgradeModal({feature:`History before ${minYear}`,requiredPlan:"pro"}); return; } setStartYear(v); }} style={{...sel,padding:"6px 7px",fontSize:11,flex:1}}>
+                {YEARS.map(y=><option key={y} value={y}>{y}{y<minYear?" (Pro)":""}</option>)}
               </select>
               <span style={{color:C.dim,fontSize:11,fontFamily:C.mono}}>→</span>
               <select value={endYear} onChange={e=>setEndYear(+e.target.value)} style={{...sel,padding:"6px 7px",fontSize:11,flex:1}}>
@@ -1608,9 +1618,9 @@ function Dashboard({user, onLogout}) {
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"9px 16px",background:`${C.gold}10`,border:`1px solid ${C.gold}44`,borderRadius:6}}>
               <div style={{display:"flex",alignItems:"center",gap:8}}>
                 <span style={{fontSize:14}}>⬡</span>
-                <span style={{color:C.gold,fontSize:11,fontFamily:C.mono}}>You are on the <strong>Free plan</strong> — limited to {PLANS.free.sources.length} sources, no AI Insights, CSV only.</span>
+                <span style={{color:C.gold,fontSize:11,fontFamily:C.mono}}>You are on the <strong>Free plan</strong>: open sources, last {plan.maxYears} years, CSV export and the basic tools.</span>
               </div>
-              <button onClick={()=>{setSettings(s=>({...s,plan:"pro"}));}} style={{background:C.gold,color:C.onGold,border:"none",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:C.mono}}>Upgrade to Pro →</button>
+              <button type="button" onClick={()=>setShowUpgradeReq(true)} style={{background:C.gold,color:C.onGold,border:"none",borderRadius:6,padding:"5px 14px",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:C.mono}}>Request Pro →</button>
             </div>
           )}
 
@@ -1648,11 +1658,12 @@ function Dashboard({user, onLogout}) {
                 <button type="button" aria-pressed={viewMode==="table"} onClick={()=>setViewMode(v=>v==="chart"?"table":"chart")} style={pill(viewMode==="table")}>
                   {viewMode==="chart"?"⊞ Table":"◫ Chart"}
                 </button>
-                <button onClick={()=>setShowImpact(true)} style={{...pill(true),display:"inline-flex",alignItems:"center",gap:5}} title="Matching, weighting and synthetic control"><Ico n="compare"/> Impact Lab</button>
+                {(!orgMode||plan.impact)&&<button onClick={()=>setShowImpact(true)} style={{...pill(true),display:"inline-flex",alignItems:"center",gap:5}} title="Matching, weighting and synthetic control"><Ico n="compare"/> Impact Lab</button>}
+                {plan.finance!=="none"&&<button type="button" onClick={()=>setShowFinance(true)} style={{...pill(true),display:"inline-flex",alignItems:"center",gap:5}} title="Returns, risk, volatility, asset pricing, portfolios, options, bonds and credit"><Ico n="chart"/> Finance Lab</button>}
                 <button type="button" onClick={()=>setShowWorkbench("datasets")} style={{...pill(false),display:"inline-flex",alignItems:"center",gap:5}} title="Datasets, tables from PDFs, formulas and text coding"><Ico n="sheet"/> Workbench</button>
                 <button type="button" onClick={()=>setShowDash(true)} style={{...pill(false),display:"inline-flex",alignItems:"center",gap:5}} title="Summaries of all your data and interactive charts"><Ico n="dash"/> Dashboards</button>
                 <div style={{display:"flex",gap:5,alignItems:"center"}}>
-                  <button onClick={forceRefresh} disabled={loading||!varBasket.length} title={varBasket.length?"Fetch the latest data again (ignores the cache)":"Pick a variable first"} style={{...pill(false),color:C.teal,borderColor:`${C.teal}44`,fontSize:11,opacity:loading||!varBasket.length?0.5:1,cursor:loading?"wait":"pointer"}}>{loading?"⟳":"↻"} Refresh</button>
+
                   <ExportMenu getTable={basketTable} data={data} currentVar={currentVar} cc={cc} source={source} startYear={startYear} endYear={endYear} plan={plan} onUpgradeNeeded={(f)=>setUpgradeModal({feature:f,requiredPlan:"pro"})}/>
                   <div style={{position:"relative"}}>
                     <button onClick={()=>document.getElementById("chartExportMenu").style.display==="none"?document.getElementById("chartExportMenu").style.display="block":document.getElementById("chartExportMenu").style.display="none"} style={{...pill(false),color:C.blue,borderColor:`${C.blue}44`,fontSize:11}}><Ico n="camera"/> Snapshot</button>
@@ -2126,13 +2137,13 @@ function Dashboard({user, onLogout}) {
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:12}}>
               <div>
                 <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
-                  <div style={{width:22,height:22,background:`${C.gold}`,borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,color:C.onGold,fontWeight:700}}>◈</div>
+                  <Logo size={22}/>
                   <h3 style={{margin:0,fontSize:14,fontWeight:700,color:C.text}}>EcoScope AI — Deep Analysis</h3>
                   <span style={{fontSize:9,color:C.gold,background:`${C.gold}18`,borderRadius:4,padding:"2px 6px",fontFamily:C.mono,fontWeight:700}}>OPTIONAL · PRO</span>
                 </div>
                 <p style={{margin:0,fontSize:11,color:C.mid,fontFamily:C.mono}}>Optional narrative AI analysis · {cc.flag} {cc.name} · {currentVar.name.substring(0,36)}</p>
               </div>
-              <button onClick={()=>{if(!plan.aiInsights){setUpgradeModal({feature:"AI Economic Insights",requiredPlan:"pro"});return;}getInsight();}} disabled={aiLoading||!data.length} style={{...btn(plan.aiInsights?C.gold:C.dim),background:"transparent",color:plan.aiInsights?C.gold:C.dim,opacity:aiLoading||!data.length?.5:1,cursor:aiLoading||!data.length?"not-allowed":"pointer",fontSize:11,padding:"9px 18px",position:"relative"}}>
+              <button onClick={()=>{if(plan.ai===false){window.alert("Your organisation has not turned on AI analysis for your login. Ask an organisation admin.");return;}if(!plan.aiInsights){setUpgradeModal({feature:"AI Economic Insights",requiredPlan:"pro"});return;}getInsight();}} disabled={aiLoading||!data.length} style={{...btn(plan.aiInsights?C.gold:C.dim),background:"transparent",color:plan.aiInsights?C.gold:C.dim,opacity:aiLoading||!data.length?.5:1,cursor:aiLoading||!data.length?"not-allowed":"pointer",fontSize:11,padding:"9px 18px",position:"relative"}}>
                 {aiLoading?"◌ Analysing…":"✦ Deep Analysis"}
                 {!plan.aiInsights&&<span style={{position:"absolute",top:-6,right:-6,background:C.gold,color:C.onGold,fontSize:9,fontWeight:700,borderRadius:4,padding:"2px 4px",fontFamily:C.mono}}>PRO</span>}
               </button>
@@ -2169,12 +2180,12 @@ function Dashboard({user, onLogout}) {
       <SupportChat user={liveUser} open={chatOpen} setOpen={setChatOpen} mode={chatMode} setMode={setChatMode}/>
       {/* DATA IMPORT MODAL */}
       {showVault&&<VaultBrowser isMobile={isMobile} startId={vaultStart} onClose={()=>setShowVault(false)} onOpen={(d)=>{ const id=prjUid(); const now=new Date().toISOString(); setDatasets(ds=>({ ...ds, [id]:{ id, name:d.title, headers:[...d.headers], rows:d.rows.map(r=>r.map(v=>v==null?"":String(v))), created:now, updated:now, source:"vault", note:[d.source_name, d.citation].filter(Boolean).join(" · ") } })); setShowVault(false); setShowWorkbench("datasets"); }}/>}
-      {showWorkbench&&<Workbench startTab={showWorkbench} onClose={()=>setShowWorkbench(null)} datasets={datasets} setDatasets={setDatasets} formulas={formulas} setFormulas={setFormulas} coding={coding} setCoding={setCoding} optim={optim} setOptim={setOptim}
+      {showWorkbench&&<Workbench tier={plan.ecoscript===false?"free":tier} startTab={showWorkbench} onClose={()=>setShowWorkbench(null)} datasets={datasets} setDatasets={setDatasets} formulas={formulas} setFormulas={setFormulas} coding={coding} setCoding={setCoding} optim={optim} setOptim={setOptim}
         basketTable={basketTable} onChart={d=>{ if (importTable({ headers:d.headers, rows:d.rows }, d.name, { fromWorkbench:true })) setShowWorkbench(null); }} onImpact={d=>{ setImpactSeed({ headers:d.headers, rows:d.rows, name:d.name }); setShowWorkbench(null); setShowImpact(true); }}/>}
       {panelPick&&<PanelImportModal pick={panelPick} maxVars={plan.aiInsights?10:4} onClose={()=>setPanelPick(null)}
         onKeep={t=>{ const id=prjUid(), now=new Date().toISOString(); setDatasets(ds=>({ ...ds, [id]:{ id, ...t, source:"csv", created:now, updated:now } })); }}
         onChart={(t,n)=>{ setPanelPick(null); importTable(t, n, { skipPanel:true }); }}/>}
-      {showProjects&&<ProjectsModal startTab={showProjects} projects={projects} activeId={activeId} activeRole={activeRole} me={liveUser.username} saveState={saveState} onClose={()=>setShowProjects(null)} reload={reloadProjects}
+      {showProjects&&<ProjectsModal canShare={plan.share} onNeedShare={()=>setUpgradeModal({feature:"Sharing projects with colleagues",requiredPlan:"pro"})} startTab={showProjects} projects={projects} activeId={activeId} activeRole={activeRole} me={liveUser.username} saveState={saveState} onClose={()=>setShowProjects(null)} reload={reloadProjects}
         onOpen={prj.open} onCreate={prj.create} onUpdateMeta={prj.updateMeta} onDelete={prj.remove} onLeave={prj.leave} onDuplicate={prj.duplicate} onExport={prj.exportJson} onImport={prj.importJson} onRestore={prj.restore} onCheckpoint={prj.checkpoint}/>}
       {(conflict||prjToast||(activeRole==="viewer"&&hideViewBar!==activeId))&&<div role="status" style={{position:"fixed",top:62,left:"50%",transform:"translateX(-50%)",zIndex:350,maxWidth:"min(680px, calc(100vw - 24px))",background:C.surface,border:`1px solid ${conflict? C.orange : C.borderHi}`,borderRadius:8,boxShadow:C.shadow,padding:"8px 12px",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",fontSize:12.5,color:C.text}}>
         {conflict? <><span><strong style={{color:C.orange}}>{conflict.by||"Someone"}</strong> saved changes to this project{conflict.at? ` at ${ciFmtTime(conflict.at)}` : ""}. Your latest changes are not saved yet.</span>
@@ -2184,35 +2195,37 @@ function Dashboard({user, onLogout}) {
           : <><span><strong>View only.</strong> {activeProject? `${activeProject.owner} shared "${activeProject.name}" with you.` : ""} You can explore, but changes are not saved.</span>
             <button type="button" onClick={async()=>{ try { await prj.duplicate(activeId, true); } catch(e){ alert(e.message); } }} style={{...pill(true),padding:"5px 10px"}}>Make my own copy</button><button type="button" aria-label="Hide this notice" onClick={()=>setHideViewBar(activeId)} style={{background:"none",border:"none",color:C.mid,cursor:"pointer"}}>✕</button></>}
       </div>}
-      {showDash&&<DashStudio onClose={()=>setShowDash(false)} sources={dashSources} dash={dash} setDash={setDash} readOnly={activeRole==="viewer"} onDeleteSource={(src)=>{ if (src.id==="imported"){ setImportedRaw(null); setImportedData(null); } else setDatasets(ds=>{ const n={ ...ds }; delete n[src.id]; return n; }); }}/>}
-      {showImpact&&<ImpactLab onClose={()=>{ setShowImpact(false); setImpactSeed(null); }} defaultCountry={country} defaultVar={varCode} imported={impactSeed||importedRaw}
+      {showDash&&<DashStudio maxBoards={plan.maxDashboards} onLimit={()=>setUpgradeModal({feature:"More than one dashboard",requiredPlan:"pro"})} onClose={()=>setShowDash(false)} sources={dashSources} dash={dash} setDash={setDash} readOnly={activeRole==="viewer"} onDeleteSource={(src)=>{ if (src.id==="imported"){ setImportedRaw(null); setImportedData(null); } else setDatasets(ds=>{ const n={ ...ds }; delete n[src.id]; return n; }); }}/>}
+      {showFinance&&<React.Suspense fallback={<div role="status" style={{position:"fixed",inset:0,background:C.overlay,zIndex:400,display:"flex",alignItems:"center",justifyContent:"center",color:C.text,fontSize:13}}>Opening the Financial Engineering Lab…</div>}><FinanceLab onClose={()=>setShowFinance(false)} tier={tier} onUpgrade={(f,p)=>setUpgradeModal({feature:f,requiredPlan:p})} datasets={datasets}
+        basket={varBasket.map(b=>({ name:b.label||b.name||b.varCode, source:b.sourceName, data:multiData[`${b.sourceId}:${b.varCode}`]||[] }))}
+        onSave={(t,n)=>{ const id=prjUid(), now=new Date().toISOString(); setDatasets(ds=>({ ...ds, [id]:{ id, name:n, headers:t.headers, rows:t.rows, source:"csv", created:now, updated:now } })); }}/></React.Suspense>}
+      {showImpact&&<ImpactLab tier={tier} onUpgrade={(f,p)=>setUpgradeModal({feature:f,requiredPlan:p})} onClose={()=>{ setShowImpact(false); setImpactSeed(null); }} defaultCountry={country} defaultVar={varCode} imported={impactSeed||importedRaw}
         basket={varBasket} eco={{ impute:appliedImpute, transform:appliedTransform }} years={[startYear,endYear]} onChart={importTable}
         onSave={(t,n)=>{ const id=prjUid(), now=new Date().toISOString(); setDatasets(ds=>({ ...ds, [id]:{ id, name:n, headers:t.headers, rows:t.rows, source:"csv", created:now, updated:now } })); }}/>}
       {showImport&&(
         <div style={{position:"fixed",inset:0,background:C.overlay,display:"flex",alignItems:"center",justifyContent:"center",zIndex:9999,padding:16}}>
-          <div style={{background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:8,padding:"28px 32px",width:520,maxWidth:"100%",maxHeight:"85vh",overflowY:"auto",fontFamily:C.font}}>
+          <div style={{background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:8,padding:"28px 32px",width:520,maxWidth:"100%",maxHeight:vh(85),overflowY:"auto",fontFamily:C.font}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
               <h2 style={{color:C.text,fontSize:16,fontWeight:700,margin:0}}><Ico n="arrowup"/> Import Your Data</h2>
               <button onClick={()=>setShowImport(false)} style={{background:"none",border:"none",color:C.mid,cursor:"pointer",fontSize:18}}>✕</button>
             </div>
             <div style={{color:C.mid,fontSize:11,fontFamily:C.mono,lineHeight:1.7,marginBottom:16}}>
-              Upload a CSV file. First column should be time (year, date, or quarter). Other columns are your variables. The app auto-detects frequency and lets you chart, transform, impute, build composites and DAGs from it.
+              Upload a CSV, TSV or Excel file. One column should be time (year, date or quarter); the other columns are your variables. The file is also saved in your Data Workbench, so you can reuse it in scripts and Impact Lab. Files with several countries (panel data) let you pick one country, compare countries or average them.
             </div>
             <div style={{background:C.card,border:`1px dashed ${C.cyan}55`,borderRadius:6,padding:"24px",textAlign:"center",marginBottom:16}}>
-              <input type="file" accept=".csv,.tsv,.txt" id="csv-upload" style={{display:"none"}} onChange={(e)=>{
-                const file=e.target.files?.[0]; if(!file) return;
-                const reader=new FileReader();
-                reader.onload=(ev)=>{
-                  const parsed=parseCSV(ev.target.result);
-                  if(parsed.error){alert(parsed.error);return;}
-                  if(importTable(parsed, file.name)) setShowImport(false);
-                };
-                reader.readAsText(file);
+              <input type="file" accept={WB_DATA_ACCEPT} id="csv-upload" style={{display:"none"}} onChange={async(e)=>{
+                const files=[...(e.target.files||[])]; e.target.value=""; if(!files.length) return;
+                const { ok, bad }=await wbReadDataFiles(files);
+                if(bad.length) alert("Not imported: "+bad.join("; "));
+                if(!ok.length) return;
+                const now=new Date().toISOString(); const made=ok.map(t=>({ id:prjUid(), created:now, updated:now, source:"csv", ...t }));
+                setDatasets(ds=>({ ...ds, ...Object.fromEntries(made.map(d=>[d.id,d])) }));
+                if(importTable({ headers:made[0].headers, rows:made[0].rows }, made[0].name)) setShowImport(false);
               }}/>
               <label htmlFor="csv-upload" style={{cursor:"pointer",display:"block"}}>
                 <div style={{fontSize:36,marginBottom:10}}><Ico n="file"/></div>
-                <div style={{color:C.cyan,fontSize:13,fontWeight:700,marginBottom:4}}>Click to choose CSV file</div>
-                <div style={{color:C.dim,fontSize:11,fontFamily:C.mono}}>or drag & drop · .csv .tsv .txt</div>
+                <div style={{color:C.cyan,fontSize:13,fontWeight:700,marginBottom:4}}>Click to choose a file</div>
+                <div style={{color:C.dim,fontSize:11,fontFamily:C.mono}}>.csv .tsv .txt .xlsx .xls .ods</div>
               </label>
             </div>
             <div style={{background:`${C.gold}0e`,border:`1px solid ${C.gold}33`,borderRadius:6,padding:"10px 12px"}}>
@@ -2226,7 +2239,7 @@ function Dashboard({user, onLogout}) {
         </div>
       )}
 
-      {upgradeModal&&<UpgradeModal feature={upgradeModal.feature} requiredPlan={upgradeModal.requiredPlan||"pro"} onClose={()=>setUpgradeModal(null)} onUpgrade={()=>{setUpgradeModal(null);setShowUpgradeReq(true);}}/>}
+      {upgradeModal&&<UpgradeModal key={upgradeModal.feature} feature={upgradeModal.feature} requiredPlan={upgradeModal.requiredPlan||"pro"} onClose={()=>setUpgradeModal(null)} onUpgrade={()=>{setUpgradeModal(null);setShowUpgradeReq(true);}}/>}
       {showUpgradeReq&&<UpgradeRequestModal user={liveUser} currentPlan={liveUser.plan||"free"} onClose={()=>setShowUpgradeReq(false)}/>}
 
       <style>{globalCSS()}</style>

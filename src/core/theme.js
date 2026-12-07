@@ -100,6 +100,9 @@ function applyTheme(key){
   return C;
 }
 // Global stylesheet, rendered by Login, Dashboard and AdminPanel.
+// screen-height units: dvh follows the visible area on phones (address bar shown or hidden); older browsers get vh
+const DVH = typeof CSS !== "undefined" && CSS.supports && CSS.supports("height", "1dvh");
+const vh = (n) => `${n}${DVH ? "dvh" : "vh"}`;
 const globalCSS = () => `
   @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap');
   *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
@@ -198,16 +201,34 @@ function Ico({n, s="1.05em", w=1.8, style}){
 // SUBSCRIPTION PLANS
 // ══════════════════════════════════════════════
 const PLANS = {
-  free:       {id:"free",name:"Free",price:0,priceLabel:"Free forever",get color(){return C.mid},
-    sources:["worldbank","imf"],aiInsights:false,exports:["csv"],compare:false,maxYears:10,badge:"FREE",
-    desc:"Basic macro data from World Bank & IMF. CSV export only."},
-  pro:        {id:"pro",name:"Pro",price:9.99,priceLabel:"$9.99/month",get color(){return C.gold},
-    sources:"all",aiInsights:true,exports:["csv","excel","pdf"],compare:true,maxYears:65,badge:"PRO",
-    desc:"All 17 data sources, AI insights, Excel & PDF exports, country comparison."},
-  enterprise: {id:"enterprise",name:"Enterprise",price:null,priceLabel:"Custom pricing",get color(){return C.teal},
-    sources:"all",aiInsights:true,exports:["csv","excel","pdf"],compare:true,maxYears:65,badge:"ENT",
-    desc:"Everything in Pro plus priority support, custom integrations and volume access."},
+  free:    {id:"free",name:"Free",tier:"free",price:null,priceLabel:"",get color(){return C.mid},badge:"FREE",
+    sources:["worldbank","imf"],aiInsights:false,exports:["csv"],compare:false,maxYears:20,maxDatasets:3,maxDashboards:1,impact:false,finance:"free",share:false,org:false,
+    desc:"World Bank, IMF and the open live sources, last 20 years. Charts, tables, missing-data fill, CSV export, basic EcoScript and 3 saved datasets.",
+    features:["World Bank, IMF and open live data sources","Last 20 years of history","Charts, tables and missing-data fill","CSV export","EcoScript: statistics, tables, OLS regression, data commands, basic graphs","3 saved datasets, 1 dashboard","Impact Lab preview and methods guide","Financial Engineering: returns, volatility, Sharpe, drawdowns","Built-in quick analysis"]},
+  pro:     {id:"pro",name:"Pro",tier:"pro",price:null,priceLabel:"",get color(){return C.gold},badge:"PRO",
+    sources:"all",aiInsights:true,exports:["csv","excel","pdf"],compare:true,maxYears:65,maxDatasets:Infinity,maxDashboards:Infinity,impact:true,finance:"pro",share:true,org:false,
+    desc:"For individual researchers: every source and full history, all exports, full EcoScript, Impact Lab, most of the Financial Engineering Lab, deep AI analysis and project sharing.",
+    features:["Every data source, full history","CSV, Excel, PDF, Word and PowerPoint exports","Full EcoScript and Workbench, unlimited datasets","Impact Lab: matching, DiD, synthetic control, DML","Financial Engineering: risk, volatility, asset pricing, portfolio, time series, credit and tail risk","Unlimited dashboards","Deep AI analysis","Share projects and project chat","Country comparison"]},
+  premium: {id:"premium",name:"Premium",tier:"premium",price:null,priceLabel:"",get color(){return C.teal},badge:"PREMIUM",
+    sources:"all",aiInsights:true,exports:["csv","excel","pdf"],compare:true,maxYears:65,maxDatasets:Infinity,maxDashboards:Infinity,impact:true,finance:"premium",share:true,org:false,
+    desc:"For individuals who need the most: everything in Pro, plus options and bond pricing, yield curves, the portfolio monitor, branded reports and higher AI limits.",
+    features:["Everything in Pro","Financial Engineering: options, bonds and yield curves","Portfolio monitor","Branded reports","Higher AI limits","Priority support"]},
 };
+Object.defineProperty(PLANS, "enterprise", { value: PLANS.premium, enumerable: false }); // accounts created before Premium existed
+// organisations only (sign up as an organisation); kept out of the plan lists that individuals choose from
+Object.defineProperty(PLANS, "organisation", { value: {id:"organisation",name:"Organisation",tier:"premium",price:null,priceLabel:"",get color(){return C.purple},badge:"ORGANISATION",
+    sources:"all",aiInsights:true,exports:["csv","excel","pdf"],compare:true,maxYears:65,maxDatasets:Infinity,maxDashboards:Infinity,impact:true,finance:"premium",share:true,org:true,
+    desc:"For organisations only: everything in Premium for every team member, inside the organisation's own workspace, with team logins, roles, feature access, shared projects and data, and usage reports.",
+    features:["Everything in Premium, for each team member","The organisation's own workspace (on a computer)","Team members with their own logins, invited by email","Roles (admin, researcher, viewer) and per-person feature access","Team projects and organisation datasets","Activity feed and usage analytics","Organisation profile: country, type, team size","Seats set with the EcoScope team"]}, enumerable: false });
+// the plan a user actually gets: administrators and deputies see everything
+// organisation members get the Organisation plan, narrowed to the features their organisation allows them
+const planOf = (u) => { if (u && (u.role === "admin")) return PLANS.premium;
+  if (u && (u.account_type === "org_owner" || u.account_type === "org_member")) { if (!u.org || u.org.status !== "active") return PLANS.free;
+    const a = u.account_type === "org_owner" ? {} : (u.org_access || {}); const off = (k) => a[k] === false;
+    return { ...PLANS.organisation, finance: off("finance") ? "none" : "premium", impact: !off("impact"), ecoscript: !off("ecoscript"), ai: !off("ai"), share: !off("share"), exports: off("exports") ? ["csv"] : PLANS.organisation.exports, access: a }; }
+  const id = (u && u.plan) || "free"; return id === "organisation" ? PLANS.premium : PLANS[id] || PLANS.free; };
+const isOrgAccount = (u) => !!u && (u.account_type === "org_owner" || u.account_type === "org_member");
+const planTier = (u) => planOf(u).tier;
 const PRO_SOURCES=["wdi","gse","imffsi","faostat","sdg","unicef","findex","sociology","hdi","gii","gpi","happiness","efi"];
 // Color-code bars/lines by relative value
 const getValueColor = (value, allValues) => {
@@ -316,4 +337,4 @@ const YEARS = Array.from({length:CURRENT_YEAR-1960+1},(_,i)=>1960+i);
 const ISO3_TO_ISO2 = Object.fromEntries(Object.entries(ISO3).map(([a,b])=>[b,a]));
 const DS_COUNTRY_SET = new Set(COUNTRIES.flatMap(c => [c.name.toLowerCase(), c.code.toLowerCase(), (ISO3[c.code] || "").toLowerCase()]).filter(Boolean));
 
-export { ACCENT, C, COUNTRIES, CURRENT_YEAR, DS_COUNTRY_SET, ISO3, ISO3_TO_ISO2, Ico, PLANS, PRO_SOURCES, REGIONS, THEMES, YEARS, applyTheme, checkPw, checkUn, getValueColor, globalCSS, ink, pwRules };
+export { ACCENT, C, COUNTRIES, CURRENT_YEAR, DS_COUNTRY_SET, ISO3, ISO3_TO_ISO2, Ico, PLANS, PRO_SOURCES, planOf, planTier, isOrgAccount, REGIONS, THEMES, YEARS, applyTheme, checkPw, checkUn, getValueColor, globalCSS, ink, pwRules, vh }

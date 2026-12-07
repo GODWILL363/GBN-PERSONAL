@@ -1,6 +1,7 @@
 // core/fetch.js — split from App.js (code unchanged; only imports and exports were added)
 import React from "react";
-import { ISO3 } from "./theme";
+import { ISO3, COUNTRIES, CURRENT_YEAR } from "./theme";
+import { M49, comtradeCode, dhsCode, CAPITALS } from "../data/geo";
 import { MACRO_SOURCES, MICRO_SOURCES } from "../data/sources";
 
 // ── Mobile detection hook
@@ -192,6 +193,192 @@ const fetchYahoo = async (code, y0, y1, interval="1mo") => {
     return result;
   } catch (e) { console.error("[EcoScope] Yahoo fetch failed:", ckey, e); return []; }
 };
+// ── Open-data sources added in update 8 ─────────────────────────────────────
+// Raw-text variant of proxyFetch, for CSV APIs (Our World in Data)
+const proxyFetchText = (targetUrl) => new Promise((resolve) => {
+  const run = async () => {
+    _activeRequests++;
+    try {
+      const r = await fetch(`/api/proxy-data?url=${encodeURIComponent(targetUrl)}`);
+      resolve(r.ok ? await r.text() : null);
+    } catch (e) { resolve(null); }
+    finally { _activeRequests--; _drainQueue(); }
+  };
+  _requestQueue.push(run);
+  _drainQueue();
+});
+const _num = (v) => { if (v == null || v === "" || v === "-") return null; const n = typeof v === "number" ? v : parseFloat(String(v).replace(/,/g, "")); return isFinite(n) ? n : null; };
+const _inRange = (rows, y0, y1) => rows.filter(r => r.year >= y0 && r.year <= y1 && r.value != null).sort((a, b) => a.year - b.year);
+const _cached = async (ckey, fn) => {
+  const c = cacheGet(ckey); if (c) return c;
+  try { const r = await fn(); if (r && r.length) cacheSet(ckey, r); return r || []; }
+  catch (e) { console.error("[EcoScope] fetch failed:", ckey, e); return []; }
+};
+const _years = (y0, y1, max = 30) => { const a = []; for (let y = Math.max(y0, y1 - max + 1); y <= y1; y++) a.push(y); return a; };
+const _isTotalCode = (id) => { const s = String(id || "").toUpperCase(); return s === "_T" || s === "_Z" || s.startsWith("ALL") || s === "BOTHSEX" || s === "SEX_T" || s.endsWith("_T"); };
+
+// SDMX-JSON (UNICEF 1.0 and ILO 2.0): one value per year, preferring the row whose other dimensions are totals
+const parseSdmxJson = (j) => {
+  const data = j?.data; if (!data) return [];
+  const st = data.structure || (data.structures && data.structures[0]);
+  const dims = st?.dimensions?.observation || [];
+  const tIdx = dims.findIndex(d => d.id === "TIME_PERIOD");
+  if (tIdx < 0) return [];
+  const obs = data.dataSets?.[0]?.observations || {};
+  const best = {};
+  for (const [k, arr] of Object.entries(obs)) {
+    const parts = k.split(":");
+    const t = dims[tIdx].values[+parts[tIdx]]?.id;
+    const v = _num(Array.isArray(arr) ? arr[0] : arr);
+    const y = parseInt(t);
+    if (v == null || isNaN(y)) continue;
+    let score = 0;
+    parts.forEach((p, i) => { if (i !== tIdx && _isTotalCode(dims[i]?.values?.[+p]?.id)) score++; });
+    if (!best[y] || score > best[y].score) best[y] = { score, value: v };
+  }
+  return Object.entries(best).map(([y, b]) => ({ year: +y, value: b.value }));
+};
+
+// DHS Program — Demographic and Health Surveys (survey years only)
+const fetchDHS = (cc, code, y0, y1) => _cached(`dhs:${cc}:${code}:${y0}:${y1}`, async () => {
+  const j = await proxyFetch(`https://api.dhsprogram.com/rest/dhs/data?indicatorIds=${code}&countryIds=${dhsCode(cc)}&f=json&perpage=1000`);
+  const rows = j?.Data || [];
+  const pref = rows.filter(d => d.IsTotal === 1 && d.IsPreferred === 1);
+  const use = pref.length ? pref : rows.filter(d => d.IsTotal === 1);
+  const by = {};
+  use.forEach(d => { const y = parseInt(d.SurveyYear); const v = _num(d.Value); if (!isNaN(y) && v != null && by[y] == null) by[y] = v; });
+  return _inRange(Object.entries(by).map(([y, v]) => ({ year: +y, value: v })), y0, y1);
+});
+
+// UNICEF Data Warehouse (SDMX)
+const fetchUnicefDW = (cc, code, y0, y1) => _cached(`unicefdw:${cc}:${code}:${y0}:${y1}`, async () => {
+  const iso3 = ISO3[cc] || cc;
+  const j = await proxyFetch(`https://sdmx.data.unicef.org/ws/public/sdmxapi/rest/data/UNICEF,GLOBAL_DATAFLOW,1.0/${iso3}.${code}._T?format=sdmx-json&dimensionAtObservation=AllDimensions&startPeriod=${y0}&endPeriod=${y1}`);
+  return _inRange(parseSdmxJson(j), y0, y1);
+});
+
+// UNESCO Institute for Statistics (UIS) Data API
+const fetchUIS = (cc, code, y0, y1) => _cached(`uis:${cc}:${code}:${y0}:${y1}`, async () => {
+  const iso3 = ISO3[cc] || cc;
+  const j = await proxyFetch(`https://api.uis.unesco.org/api/public/data/indicators?indicator=${encodeURIComponent(code)}&geoUnit=${iso3}&start=${y0}&end=${y1}`);
+  return _inRange((j?.records || []).map(r => ({ year: parseInt(r.year), value: _num(r.value) })), y0, y1);
+});
+
+// ILOSTAT SDMX. code = "DATAFLOW|AGE" (AGE optional)
+const fetchILOSTAT = (cc, code, y0, y1) => _cached(`ilostat:${cc}:${code}:${y0}:${y1}`, async () => {
+  const iso3 = ISO3[cc] || cc;
+  const [df, age] = code.split("|");
+  const key = age ? `${iso3}.A..SEX_T.${age}` : `${iso3}.A..SEX_T`;
+  const j = await proxyFetch(`https://sdmx.ilo.org/rest/data/ILO,${df}/${key}?format=jsondata&dimensionAtObservation=AllDimensions&detail=dataonly&startPeriod=${y0}&endPeriod=${y1}`);
+  return _inRange(parseSdmxJson(j), y0, y1);
+});
+
+// UNHCR Refugee Data Finder. code = "coa:field" (hosted in the country) or "coo:field" (from the country)
+const fetchUNHCR = (cc, code, y0, y1) => _cached(`unhcr:${cc}:${code}:${y0}:${y1}`, async () => {
+  const iso3 = ISO3[cc] || cc;
+  const [side, field] = code.split(":");
+  const j = await proxyFetch(`https://api.unhcr.org/population/v1/population/?limit=1000&yearFrom=${Math.max(y0, 1951)}&yearTo=${y1}&${side}=${iso3}`);
+  const by = {};
+  (j?.items || []).forEach(it => {
+    if (side === "coa" && it.coa_iso && it.coa_iso !== iso3) return;
+    if (side === "coo" && it.coo_iso && it.coo_iso !== iso3) return;
+    const y = parseInt(it.year); const v = _num(it[field]);
+    if (isNaN(y) || v == null) return;
+    by[y] = (by[y] || 0) + v;
+  });
+  return _inRange(Object.entries(by).map(([y, v]) => ({ year: +y, value: v })), y0, y1);
+});
+
+// Our World in Data grapher CSV. code = chart slug
+const _csvSplit = (line) => { const out = []; let cur = "", q = false; for (let i = 0; i < line.length; i++) { const ch = line[i]; if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ",") { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; };
+const fetchOWID = (cc, code, y0, y1) => _cached(`owid:${cc}:${code}:${y0}:${y1}`, async () => {
+  const iso3 = ISO3[cc] || cc;
+  const txt = await proxyFetchText(`https://ourworldindata.org/grapher/${code}.csv?v=1&csvType=filtered&useColumnShortNames=true&tab=chart&time=earliest..latest&country=~${iso3}`);
+  if (!txt || txt.trim()[0] === "{" || txt.trim()[0] === "<") return [];
+  const lines = txt.split(/\r?\n/).filter(Boolean);
+  const head = _csvSplit(lines[0]).map(h => h.toLowerCase());
+  const ci = head.indexOf("code"), yi = head.indexOf("year");
+  const vi = head.findIndex((h, i) => i > Math.max(ci, yi) && !h.endsWith("original_year"));
+  if (ci < 0 || yi < 0 || vi < 0) return [];
+  const rows = lines.slice(1).map(_csvSplit).filter(r => r[ci] === iso3).map(r => ({ year: parseInt(r[yi]), value: _num(r[vi]) }));
+  return _inRange(rows, y0, y1);
+});
+
+// ClinicalTrials.gov — studies starting each year with a site in the country. code = "all" | "cond:<term>" | "type:<STUDY TYPE>"
+const CT_NAMES = { US:"United States", GB:"United Kingdom", CD:"Congo, The Democratic Republic of the", CG:"Congo", CI:"Cote D'Ivoire", KR:"Korea, Republic of", TZ:"Tanzania", AE:"United Arab Emirates", CV:"Cabo Verde", SZ:"Eswatini" };
+const fetchCTGov = (cc, code, y0, y1, countryName) => _cached(`ctgov:${cc}:${code}:${y0}:${y1}`, async () => {
+  const loc = CT_NAMES[cc] || countryName || cc;
+  const [kind, val] = code.split(":");
+  const extra = kind === "cond" ? `&query.cond=${encodeURIComponent(val)}` : "";
+  const typeF = kind === "type" ? ` AND AREA[StudyType]${val}` : "";
+  const ys = _years(Math.max(y0, 1990), Math.min(y1, CURRENT_YEAR), 40);
+  const out = await Promise.all(ys.map(async y => {
+    const adv = encodeURIComponent(`AREA[StartDate]RANGE[${y}-01-01,${y}-12-31]${typeF}`);
+    const j = await proxyFetch(`https://clinicaltrials.gov/api/v2/studies?query.locn=${encodeURIComponent(loc)}${extra}&countTotal=true&pageSize=1&fields=NCTId&filter.advanced=${adv}`);
+    return { year: y, value: j && j.totalCount != null ? _num(j.totalCount) : null };
+  }));
+  return _inRange(out, y0, y1);
+});
+
+// openFDA (United States) — records per year. code = "endpoint|dateField"
+const fetchOpenFDA = (code, y0, y1) => _cached(`openfda:${code}:${y0}:${y1}`, async () => {
+  const [ep, field] = code.split("|");
+  const ys = _years(Math.max(y0, 2004), Math.min(y1, CURRENT_YEAR), 25);
+  const out = await Promise.all(ys.map(async y => {
+    const j = await proxyFetch(`https://api.fda.gov/${ep}.json?search=${field}:[${y}0101+TO+${y}1231]&limit=1`);
+    if (j?.error?.code === "NOT_FOUND") return { year: y, value: 0 };
+    return { year: y, value: _num(j?.meta?.results?.total) };
+  }));
+  return _inRange(out, y0, y1);
+});
+
+// NASA POWER — annual climate at the capital city. code = POWER parameter
+const fetchNASAPower = (cc, code, y0, y1) => _cached(`power:${cc}:${code}:${y0}:${y1}`, async () => {
+  const pt = CAPITALS[cc]; if (!pt) return [];
+  const s = Math.max(y0, 1981), e = Math.min(y1, CURRENT_YEAR - 1);
+  if (s > e) return [];
+  const j = await proxyFetch(`https://power.larc.nasa.gov/api/temporal/monthly/point?parameters=${code}&community=AG&longitude=${pt[1]}&latitude=${pt[0]}&start=${s}&end=${e}&format=JSON`);
+  const p = j?.properties?.parameter?.[code] || {};
+  const rows = Object.entries(p).filter(([k]) => k.endsWith("13")).map(([k, v]) => ({ year: parseInt(k.slice(0, 4)), value: v === -999 ? null : _num(v) }));
+  return _inRange(rows, y0, y1);
+});
+
+// UN SDG Global Database API. code = series code
+const fetchSDGApi = (cc, code, y0, y1) => _cached(`sdgapi:${cc}:${code}:${y0}:${y1}`, async () => {
+  const m = M49[cc]; if (!m) return [];
+  const j = await proxyFetch(`https://unstats.un.org/SDGAPI/v1/sdg/Series/Data?seriesCode=${encodeURIComponent(code)}&areaCode=${m}&timePeriodStart=${y0}&timePeriodEnd=${y1}&pageSize=2000`);
+  const best = {};
+  (j?.data || []).forEach(d => {
+    const y = Math.round(_num(d.timePeriodStart)); const v = _num(d.value);
+    if (!y || v == null) return;
+    const dims = Object.entries(d.dimensions || {}).filter(([k]) => k !== "Reporting Type");
+    const score = dims.filter(([, val]) => _isTotalCode(val)).length - dims.length;
+    if (!best[y] || score > best[y].score) best[y] = { score, value: v };
+  });
+  return _inRange(Object.entries(best).map(([y, b]) => ({ year: +y, value: b.value })), y0, y1);
+});
+
+// UN Comtrade (free preview, no key): total goods trade. code = "FLOW|PARTNER", FLOW = X, M or B (balance)
+const _comtradeYear = async (rep, y, flow, partner) => {
+  const j = await proxyFetch(`https://comtradeapi.un.org/public/v1/preview/C/A/HS?reporterCode=${rep}&period=${y}&partnerCode=${partner}&flowCode=${flow}&cmdCode=TOTAL&includeDesc=false`);
+  const rows = (j?.data || []).filter(r => r.flowCode === flow && String(r.partnerCode) === String(partner));
+  const r = rows.find(x => x.customsCode === "C00" && +x.motCode === 0 && +x.partner2Code === 0) || rows[0];
+  return r ? _num(r.primaryValue) : null;
+};
+const fetchComtrade = (cc, code, y0, y1) => _cached(`comtrade:${cc}:${code}:${y0}:${y1}`, async () => {
+  const rep = comtradeCode(cc); if (!rep) return [];
+  const [flow, partner] = code.split("|");
+  const ys = _years(Math.max(y0, 1990), Math.min(y1, CURRENT_YEAR - 1), 25);
+  const out = await Promise.all(ys.map(async y => {
+    if (flow === "B") {
+      const [x, m] = await Promise.all([_comtradeYear(rep, y, "X", partner), _comtradeYear(rep, y, "M", partner)]);
+      return { year: y, value: x != null && m != null ? x - m : null };
+    }
+    return { year: y, value: await _comtradeYear(rep, y, flow, partner) };
+  }));
+  return _inRange(out, y0, y1);
+});
+
 const fetchData = async (sourceId, varDef, cc, y0, y1, apiKeys) => {
   const api = varDef.api || sourceId;
   switch (api) {
@@ -200,6 +387,17 @@ const fetchData = async (sourceId, varDef, cc, y0, y1, apiKeys) => {
     case "fred":      return fetchFRED(varDef.code, y0, y1, apiKeys.fred);
     case "who":       return fetchWHO(cc, varDef.code, y0, y1);
     case "yahoo":     return fetchYahoo(varDef.code, y0, y1, apiKeys.yahooInterval || "1mo");
+    case "dhs":       return fetchDHS(cc, varDef.code, y0, y1);
+    case "unicefdw":  return fetchUnicefDW(cc, varDef.code, y0, y1);
+    case "uisapi":    return fetchUIS(cc, varDef.code, y0, y1);
+    case "ilostat":   return fetchILOSTAT(cc, varDef.code, y0, y1);
+    case "unhcr":     return fetchUNHCR(cc, varDef.code, y0, y1);
+    case "owid":      return fetchOWID(cc, varDef.code, y0, y1);
+    case "ctgov":     return fetchCTGov(cc, varDef.code, y0, y1, (COUNTRIES.find(c => c.code === cc) || {}).name);
+    case "openfda":   return fetchOpenFDA(varDef.code, y0, y1);
+    case "nasapower": return fetchNASAPower(cc, varDef.code, y0, y1);
+    case "sdgapi":    return fetchSDGApi(cc, varDef.code, y0, y1);
+    case "comtrade":  return fetchComtrade(cc, varDef.code, y0, y1);
     default:
       if (["worldbank","bog","bis","unctad","wbpov","ilo","unesco","environment"].includes(sourceId))
         return fetchWorldBank(cc, varDef.wbCode || varDef.code, y0, y1);
@@ -268,4 +466,4 @@ const dlPDF = (data, varName0, countryName0, sourceName0, startYear0, endYear0, 
   setTimeout(()=>win.print(), 400);
 };
 
-export { ALL_SRCS_MAP, IMF_TO_WB, WGI_CODES, cacheClearPrefix, cacheGet, cacheSet, dlCSV, dlPDF, fetchData, fmtVal, htmlEsc, proxyFetch, useIsMobile };
+export { ALL_SRCS_MAP, IMF_TO_WB, WGI_CODES, cacheClearPrefix, cacheGet, cacheSet, dlCSV, dlPDF, fetchData, fmtVal, htmlEsc, parseSdmxJson, proxyFetch, proxyFetchText, useIsMobile };

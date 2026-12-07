@@ -1,11 +1,19 @@
 // ui/news.js — the bell in the top bar: what changed in EcoScope (built-in release notes + notices admins post)
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { US } from "../core/store";
-import { C, Ico } from "../core/theme";
+import { C, Ico, vh } from "../core/theme";
 import { MiniMd } from "./chatkit";
 
 // Release notes shipped with the app. Add the newest at the top with each deploy.
 export const RELEASES = [
+  { id: "rel-9", ts: "2026-12-07T12:00:00Z", when: "7 Dec 2026", kind: "upgrade", version: "Update 9", title: "Financial Engineering Lab, new plans and organisation accounts",
+    body: "- **Financial Engineering Lab** (toolbar button **Finance Lab**, or the profile menu): 38 methods in eight areas. Returns, drawdowns and performance ratios; Value at Risk and Expected Shortfall with backtests; EWMA and GARCH volatility; CAPM, factor models, Fama-MacBeth and event studies; efficient frontier, risk parity and Black-Litterman; unit roots, ARIMA, VAR, Granger causality, cointegration, pairs trading and structural breaks; Black-Scholes, binomial and Monte Carlo option pricing, bond duration and yield curves; Merton default risk, logit and probit credit scoring, extreme-value and copula tail risk. Load Yahoo prices, your datasets, pasted data or a demo set, and export every table.\n- **New plans: Free, Pro and Premium.** Free keeps World Bank, IMF and the open sources for 20 years, with basic EcoScript and the Finance Lab basics. Pro is for individual researchers: every source and full history, all exports, full EcoScript, Impact Lab, most of the Finance Lab and project sharing. Premium is everything in Pro plus options and bond pricing, yield curves, the portfolio monitor and branded reports, for one person. Former Enterprise accounts are now Premium.\n- **Organisation accounts.** Organisations sign up on the sign-in screen (**Organisation** tab) with their name, email and password. Once the EcoScope team approves them they get their own workspace (on a computer): Home with team usage charts, the full analysis Workspace, Team (invite colleagues by email, each with their own login, role, job title and the tools they may use), Projects, Activity, Data & rules and the organisation Profile (country, type, team size).\n- Plan limits now show a clear message with a **Request** button instead of failing quietly." },
+  { id: "rel-8", ts: "2026-12-01T18:00:00Z", when: "1 Dec 2026", kind: "upgrade", version: "Update 8", title: "New logo and 11 new live data sources",
+    body: "- **New logo**: a graphite glass tile with a globe watermark and a black ◈ mark, on every page and on your phone's home screen (re-add the app to see it).\n- **Macro** gains **COMTRADE** (UN Comtrade goods trade: exports, imports, trade balance, trade with China, the United States and India) and **SDG-DB** (UN SDG Global Database: poverty, hunger, health, education, energy, internet, gender).\n- **Micro** gains **DHS** (Demographic and Health Surveys), **UNICEF-DW** (UNICEF Data Warehouse), **UIS-API** (UNESCO education data), **ILOSTAT** (ILO labour data), **UNHCR** (refugees and displaced people), **OWID** (Our World in Data), **CT.gov** (clinical trials started per year), **openFDA** (U.S. drug, device and food recalls and adverse events) and **POWER** (NASA agro-climate at the capital city).\n- All of them are free, need no key, and fetch live from the provider. DHS has values only for survey years.\n- The earlier ILO, UIS, UNICEF and SDG sources stay as they were." },
+  { id: "rel-7", ts: "2026-12-01T09:00:00Z", when: "1 Dec 2026", kind: "update", version: "Update 7", title: "Works properly on phones",
+    body: "- On phones in portrait, the top bar now fits the screen: the profile menu opens fully and no longer pushes the page sideways. **Reload data** moved into the profile menu on phones.\n- Panels (Settings, Workbench, Impact Lab, chat, help, What's new) fit the visible screen, including when the browser bar shows or hides.\n- **Import Your Data** now takes CSV, TSV and Excel files and saves them in your Data Workbench too.\n- Removed duplicate buttons: the second Refresh button (use **Reload**) and the extra Workbench button in the side panel (use **Workbench** above the chart)." },
+  { id: "rel-6", ts: "2026-11-25T21:40:00Z", when: "25 Nov 2026", kind: "update", version: "Update 6", title: "Tidier script results",
+    body: "- **Workbench → Formulas → Results** now shows **One at a time** by default: after each run only the newest result is open and the others fold into one-line headers. Click a header to open it. Switch to **All open** to see everything, with **Collapse all** and **Expand all**.\n- **✕** hides a result; it stays hidden on later runs until you press **Show hidden**.\n- **Export all results** includes every result that is not hidden, folded or open.\n- The line-by-line messages fold into one line (errors always show)." },
   { id: "rel-5", ts: "2026-11-25T20:45:00Z", when: "25 Nov 2026", kind: "update", version: "Update 5", title: "EcoScript: commands without to_ and spaced column names",
     body: "- In **Workbench → Formulas**, commands work with or without `to_`: `reg y x, robust`, `sum`, `scatter y x`, `twoway scatter y x || lfit y x`, `graph bar y, over(region)`, `hist x`, `ivregress 2sls y (x = z)`, `bysort country: ...`.\n- Column names with spaces or symbols, such as `GDP per Capita (USD)`, now work in every command with or without `[brackets]`. This fixes regressions that stopped at the first word of a name.\n- The missing-data notice now always agrees with the table.\n- **Import Your Data** now reads quoted names that contain commas, such as \"Egypt, Arab Rep.\", correctly. Files imported before may have shifted columns for those rows: import them again.\n- `to_predict ..., resid` works after models with a lagged or differenced outcome." },
   { id: "rel-4", ts: "2026-11-25T12:00:00Z", when: "25 Nov 2026", kind: "update", version: "Update 4", title: "Better tables, missing-data alerts and this bell",
@@ -28,6 +36,8 @@ export function NewsButton({ username, canPost = false, compact = false }) {
   const [draft, setDraft] = useState(null); // {id?, title, body, kind, version}
   const [msg, setMsg] = useState("");
   const box = useRef(null); const toasted = useRef(false);
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < 600);
+  useEffect(() => { const f = () => setNarrow(window.innerWidth < 600); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
 
   const load = useCallback(async () => {
     const r = await US.news(); const server = Array.isArray(r?.items) ? r.items.map((x) => ({ ...x, id: `srv-${x.id}`, sid: x.id })) : [];
@@ -64,7 +74,7 @@ export function NewsButton({ username, canPost = false, compact = false }) {
       </button>
 
       {toast && !open && (
-        <div role="status" style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", width: 300, background: C.surface, border: `1px solid ${C.gold}66`, borderRadius: 8, padding: "10px 12px", boxShadow: C.shadow, zIndex: 210, fontSize: 12 }}>
+        <div role="status" style={{ ...(narrow ? { position: "fixed", left: 8, right: 8, top: 56 } : { position: "absolute", right: 0, top: "calc(100% + 8px)", width: 300 }), background: C.surface, border: `1px solid ${C.gold}66`, borderRadius: 8, padding: "10px 12px", boxShadow: C.shadow, zIndex: 320, fontSize: 12 }}>
           <div style={{ color: C.gold, fontWeight: 700, marginBottom: 3 }}>EcoScope has been updated</div>
           <div style={{ color: C.text, marginBottom: 8 }}>{toast.title}</div>
           <div style={{ display: "flex", gap: 6 }}>
@@ -75,7 +85,7 @@ export function NewsButton({ username, canPost = false, compact = false }) {
       )}
 
       {open && (
-        <div role="dialog" aria-label="What's new" style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", width: "min(380px, 92vw)", maxHeight: "72vh", overflowY: "auto", background: C.surface, border: `1px solid ${C.borderHi || C.border}`, borderRadius: 8, boxShadow: C.shadow, zIndex: 210 }}>
+        <div role="dialog" aria-label="What's new" style={{ ...(narrow ? { position: "fixed", left: 8, right: 8, top: 56 } : { position: "absolute", right: 0, top: "calc(100% + 8px)", width: "min(380px, 92vw)" }), maxHeight: vh(72), overflowY: "auto", background: C.surface, border: `1px solid ${C.borderHi || C.border}`, borderRadius: 8, boxShadow: C.shadow, zIndex: 320 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 14px", borderBottom: `1px solid ${C.border}`, position: "sticky", top: 0, background: C.surface }}>
             <strong style={{ fontSize: 13 }}>What's new</strong>
             <div style={{ display: "flex", gap: 6 }}>

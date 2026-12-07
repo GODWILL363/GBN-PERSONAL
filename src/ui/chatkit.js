@@ -1,7 +1,7 @@
 // ui/chatkit.js — small pieces shared by the help assistant and the project chat
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { US } from "../core/store";
-import { C, Ico } from "../core/theme";
+import { C, Ico, vh } from "../core/theme";
 
 // safe, minimal Markdown for assistant answers: **bold**, `code`, numbered and bulleted lists, line breaks
 const inline = (t, keyBase) => { const out = []; const re = /(\*\*([^*]+)\*\*|`([^`]+)`)/g; let last = 0, m, k = 0;
@@ -58,7 +58,7 @@ function ProjectChat({ project, me, onClose, onSeen }) {
   let lastDay = "";
   const mention = (u) => { setText(t => `${t}${t && !t.endsWith(" ") ? " " : ""}@${u} `); inputRef.current?.focus(); };
   return (
-    <div role="dialog" aria-label={`Chat for ${project.name}`} style={{ position: "fixed", right: 18, bottom: 76, width: 400, maxWidth: "calc(100vw - 24px)", height: 560, maxHeight: "calc(100vh - 96px)", zIndex: 365, background: C.surface, border: `1px solid ${C.borderHi}`, borderRadius: 12, boxShadow: C.shadow, display: "flex", flexDirection: "column", fontFamily: C.font }}>
+    <div role="dialog" aria-label={`Chat for ${project.name}`} style={{ position: "fixed", right: 18, bottom: 76, width: 400, maxWidth: "calc(100vw - 24px)", height: 560, maxHeight: `calc(${vh(100)} - 96px)`, zIndex: 365, background: C.surface, border: `1px solid ${C.borderHi}`, borderRadius: 12, boxShadow: C.shadow, display: "flex", flexDirection: "column", fontFamily: C.font }}>
       <div style={{ padding: "10px 12px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 8 }}>
         <div style={{ width: 28, height: 28, borderRadius: 6, background: C.teal, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}><Ico n="message" s={15} /></div>
         <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{project.name}</div>

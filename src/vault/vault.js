@@ -73,7 +73,7 @@ function AdminVault({ users, notify }) {
   </div>;
 }
 // ── Administrator: prepare, describe, document, choose who sees it, publish ──
-const VAULT_BLANK = { title: "", description: "", categories: [], source_name: "", source_url: "", citation: "", license: "", coverage: "", notes: "", audience: { plans: ["pro", "enterprise"], users: [] }, allow_download: true, published: false };
+const VAULT_BLANK = { title: "", description: "", categories: [], source_name: "", source_url: "", citation: "", license: "", coverage: "", notes: "", audience: { plans: ["pro", "premium"], users: [] }, allow_download: true, published: false };
 function VaultEditor({ id, initial, settings, users, notify, onClose, onSaved }) {
   const blank = VAULT_BLANK;
   const [d, setD] = useState(id ? null : blank); const [curId, setCurId] = useState(id); const [table, setTable] = useState(null); const [dirtyData, setDirtyData] = useState(false); const [files, setFiles] = useState([]);
@@ -286,7 +286,7 @@ function VaultBrowser({ onClose, onOpen, isMobile, startId }) {
           {!meta ? <p style={wbNote}>Choose a dataset to see its source, supporting documents and data.</p> : <div>
             {isMobile && <button type="button" style={{ ...wbSmallBtn(), marginBottom: 8 }} onClick={() => setSelId(null)}>← All datasets</button>}
             <h3 style={{ margin: "0 0 4px", fontSize: 18, color: C.text }}>{meta.title}</h3>
-            <div style={{ marginBottom: 8 }}>{meta.categories.map(c => vaultChip(VAULT_CAT[c] || c, C.teal))}<span style={{ fontSize: 11.5, color: C.dim }}> Updated {vaultWhen(meta.updated_at)}</span>{meta.iesgi && meta.iesgi.public && meta.current_version > 0 && <button type="button" onClick={() => openIesgi(`/data/d/${encodeURIComponent(meta.id)}`)} style={{ ...wbSmallBtn(), padding: "2px 8px", fontSize: 11, marginLeft: 8 }} title="Open the public, citable version on the IESGI platform">View on IESGI · v{meta.current_version} ↗</button>}</div>
+            <div style={{ marginBottom: 8 }}>{meta.categories.map(c => vaultChip(VAULT_CAT[c] || c, C.teal))}<span style={{ fontSize: 11.5, color: C.dim }}> Updated {vaultWhen(meta.updated_at)}</span>{meta.iesgi && meta.iesgi.public && meta.current_version > 0 && <button type="button" onClick={() => openIesgi(`/data/d/${encodeURIComponent(meta.id)}`)} style={{ ...wbSmallBtn(), padding: "2px 8px", fontSize: 11, marginLeft: 8 }} title="Open the public, citable version on the IESGDI platform">View on IESGDI · v{meta.current_version} ↗</button>}</div>
             {meta.description && <p style={{ fontSize: 13.5, color: C.text, lineHeight: 1.55, whiteSpace: "pre-wrap", margin: "0 0 12px" }}>{meta.description}</p>}
             <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "4px 14px", fontSize: 12.5, margin: "0 0 12px" }}>
               <dt style={{ color: C.mid }}>Source</dt><dd style={{ margin: 0, color: C.text }}>{meta.source_name || "—"}{meta.source_url && <> · <a href={meta.source_url} target="_blank" rel="noopener noreferrer" style={{ color: C.teal }}>{meta.source_url.replace(/^https?:\/\//, "").slice(0, 60)}</a></>}</dd>

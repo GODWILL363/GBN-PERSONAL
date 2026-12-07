@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Area, AreaChart, Bar, BarChart, Brush, CartesianGrid, Cell, ComposedChart, Funnel, FunnelChart, LabelList, Legend, Line, LineChart, Pie, PieChart, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, RadialBar, RadialBarChart, ReferenceLine, Sankey, Scatter, ScatterChart, Tooltip, Treemap, XAxis, YAxis, ZAxis } from "recharts";
 import { useIsMobile } from "../core/fetch";
 import { US } from "../core/store";
-import { C, Ico } from "../core/theme";
+import { C, Ico, vh } from "../core/theme";
 import { ciFmtDay, ciFmtTime } from "../impact/tabs";
 import { btn, card, csvToSeries, ecoTimeCmp, inp, pill, sel } from "../ui/login";
 import { PRJ_DOMAINS, PRJ_STATUS, prjAgo, wbCsv, wbDownload } from "./export";
@@ -223,7 +223,7 @@ function PanelImportModal({ pick, maxVars, onChart, onKeep, onClose }) {
     else onChart(ecoPanelMean(P, tcol), `${name} – average`); };
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="panel-title" style={{ position:"fixed", inset:0, background:C.overlay, zIndex:450, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
-      <div style={{ background:C.surface, border:`1px solid ${C.borderHi}`, borderRadius:10, width:"100%", maxWidth:620, maxHeight:"90vh", overflow:"auto", padding:"20px 22px", boxShadow:C.shadow }}>
+      <div style={{ background:C.surface, border:`1px solid ${C.borderHi}`, borderRadius:10, width:"100%", maxWidth:620, maxHeight:vh(90), overflow:"auto", padding:"20px 22px", boxShadow:C.shadow }}>
         <h2 id="panel-title" style={{ fontSize:16, margin:"0 0 4px", color:C.text }}>This file holds many {unitName} values per date</h2>
         <p style={{ ...wbNote, marginTop:0 }}>{nRows.toLocaleString()} rows: {units.length.toLocaleString()} {unitName} values × {nTimes.toLocaleString()} {P.headers[tcol]} values. Charting every row at once would be unreadable and slow, so choose what to show.</p>
         <div style={{ display:"grid", gap:6, marginBottom:12 }}>
@@ -458,7 +458,7 @@ function ProjectForm({ initial, onSave, onCancel, saving }) {
     </form>
   );
 }
-function ProjectsModal({ projects, activeId, activeRole="owner", me, startTab="projects", saveState, onClose, onOpen, onCreate, onUpdateMeta, onDelete, onLeave, onDuplicate, onExport, onImport, onRestore, onCheckpoint, reload }) {
+function ProjectsModal({ canShare=true, onNeedShare, projects, activeId, activeRole="owner", me, startTab="projects", saveState, onClose, onOpen, onCreate, onUpdateMeta, onDelete, onLeave, onDuplicate, onExport, onImport, onRestore, onCheckpoint, reload }) {
   const [share,setShare]=useState(null); // project being shared
   const [asking,setAsking]=useState(null); const askBox=(text, yes, fn)=>setAsking({ text, yes, fn }); // in-app confirmation (browser pop-ups can be blocked)
   useEffect(()=>{ if (reload) reload().catch(()=>{}); },[]); // fetch the latest list (new invitations) each time Projects opens
@@ -474,7 +474,7 @@ function ProjectsModal({ projects, activeId, activeRole="owner", me, startTab="p
   const byDay={}; (hist||[]).forEach(h=>{ const d=ciFmtDay(h.created_at); (byDay[d]=byDay[d]||[]).push(h); });
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="prj-title" style={{ position:"fixed", inset:0, background:C.overlay, zIndex:420, display:"flex", alignItems:isMobile?"stretch":"flex-start", justifyContent:"center", padding:isMobile?0:"40px 20px", overflowY:"auto" }}>
-      <div style={{ background:C.surface, border:`1px solid ${C.borderHi}`, borderRadius:isMobile?0:10, width:"100%", maxWidth:900, boxShadow:C.shadow, display:"flex", flexDirection:"column", maxHeight:isMobile?"100%":"calc(100vh - 80px)" }}>
+      <div style={{ background:C.surface, border:`1px solid ${C.borderHi}`, borderRadius:isMobile?0:10, width:"100%", maxWidth:900, boxShadow:C.shadow, display:"flex", flexDirection:"column", maxHeight:isMobile?"100%":`calc(${vh(100)} - 80px)` }}>
         <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10, padding:"14px 20px", borderBottom:`1px solid ${C.border}`, flexWrap:"wrap" }}>
           <div style={{ display:"flex", alignItems:"center", gap:10 }}>
             <div style={{ width:30, height:30, borderRadius:6, background:C.gold, color:C.onGold, display:"flex", alignItems:"center", justifyContent:"center" }}><Ico n="briefcase"/></div>
@@ -518,7 +518,7 @@ function ProjectsModal({ projects, activeId, activeRole="owner", me, startTab="p
                   {(p.tags||[]).length>0 && <div style={{ display:"flex", gap:4, flexWrap:"wrap", marginTop:6 }}>{p.tags.map(t=><span key={t} style={{ fontSize:10.5, color:C.mid, background:C.raised, borderRadius:3, padding:"1px 6px" }}>{t}</span>)}</div>}
                   <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginTop:10 }}>
                     {!on && <button type="button" aria-label={`Open ${p.name}${mineP? "" : ` (shared by ${p.owner})`}`} style={wbSmallBtn(C.teal)} disabled={busy} onClick={()=>wrap(()=>onOpen(p.id))}>Open</button>}
-                    {mineP && <button type="button" style={wbSmallBtn(C.teal)} onClick={()=>setShare(p)}>{p.members>0? "Manage sharing" : "Share"}</button>}
+                    {mineP && <button type="button" style={wbSmallBtn(C.teal)} onClick={()=>{ if(!canShare&&!(p.members>0)){ onNeedShare&&onNeedShare(); return; } setShare(p); }}>{p.members>0? "Manage sharing" : "Share"}{!canShare&&!(p.members>0)?" (Pro)":""}</button>}
                     {mineP && <button type="button" style={wbSmallBtn()} onClick={()=>setForm(p)}>Edit details</button>}
                     <button type="button" style={wbSmallBtn()} disabled={busy} onClick={()=>wrap(()=>onDuplicate(p.id))} title={mineP? "" : "Make your own copy that you can change freely"}>{mineP? "Duplicate" : "Copy to my projects"}</button>
                     <button type="button" style={wbSmallBtn()} disabled={busy} onClick={()=>wrap(()=>onExport(p.id))}>Export</button>
@@ -574,7 +574,7 @@ function ShareDialog({ project, me, onClose }) {
   const act=async(fn, msg)=>{ setBusy(true); setErr(""); setOk(""); try { const r=await fn(); const m=typeof msg==="function"? msg(r) : msg; if (m) setOk(m); await load(); } catch(e){ setErr(e.message); } setBusy(false); };
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="share-title" style={{ position:"fixed", inset:0, background:C.overlay, zIndex:430, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
-      <div style={{ background:C.surface, border:`1px solid ${C.borderHi}`, borderRadius:10, width:"100%", maxWidth:520, maxHeight:"90vh", overflow:"auto", padding:"18px 20px", boxShadow:C.shadow }}>
+      <div style={{ background:C.surface, border:`1px solid ${C.borderHi}`, borderRadius:10, width:"100%", maxWidth:520, maxHeight:vh(90), overflow:"auto", padding:"18px 20px", boxShadow:C.shadow }}>
         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8 }}>
           <h2 id="share-title" style={{ fontSize:16, margin:0, color:C.text }}>Share "{project.name}"</h2>
           <button type="button" onClick={onClose} aria-label="Close" style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:6, color:C.mid, cursor:"pointer", padding:"4px 9px" }}>✕</button>
@@ -1429,7 +1429,7 @@ function DsbBgPanel({ board, setBoard, onClose }) { const bg = board.bg || { k: 
 // ── studio shell ──
 const DSB_H = { s: 200, m: 290, l: 420 };
 const DSB_PICKABLE = new Set(["bar", "hbar", "stackbar", "stack100", "pie", "donut", "treemap", "waffle", "funnel", "radial", "lollipop", "dumbbell", "heatmap", "calendar", "scatter", "bubble", "waterfall", "pyramid", "radar"]);
-function DashStudio({ onClose, sources, dash, setDash, readOnly, onDeleteSource }) {
+function DashStudio({ onClose, sources, dash, setDash, readOnly, onDeleteSource, maxBoards = Infinity, onLimit }) {
   const isMobile = useIsMobile(); const D = dash && dash.boards ? dash : { boards: [], active: "summary" }; const active = D.active || "summary"; const board = D.boards.find(b => b.id === active);
   const [edit, setEdit] = useState(null); const [big, setBig] = useState(null); const [cols, setCols] = useState(null); const [ask, setAsk] = useState(null); const [bgOpen, setBgOpen] = useState(false);
   const askBox = (text, yes, fn) => setAsk({ text, yes, fn });
@@ -1438,7 +1438,7 @@ function DashStudio({ onClose, sources, dash, setDash, readOnly, onDeleteSource 
   useEffect(() => { const k = (e) => { if (e.key === "Escape") { if (ask) setAsk(null); else if (bgOpen) setBgOpen(false); else if (big) setBig(null); else if (edit) setEdit(null); else onClose(); } }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose, big, edit, ask, bgOpen]);
   const put = (fn) => setDash(cur => { const c = cur && cur.boards ? cur : { boards: [], active: "summary" }; return fn(c); });
   const setBoard = (id, fn) => put(c => ({ ...c, boards: c.boards.map(b => b.id === id ? fn(b) : b) }));
-  const newBoard = (name, tiles = []) => { const id = "b" + Math.random().toString(36).slice(2, 8); put(c => ({ ...c, boards: [...c.boards, { id, name, tiles, filters: [], cols: 2 }], active: id })); return id; };
+  const newBoard = (name, tiles = []) => { if (D.boards.length >= maxBoards) { onLimit && onLimit(); return null; } const id = "b" + Math.random().toString(36).slice(2, 8); put(c => ({ ...c, boards: [...c.boards, { id, name, tiles, filters: [], cols: 2 }], active: id })); return id; };
   const addTile = (s, type = "bar") => { const base = { id: dsbUid(), src: s ? s.id : (sources.find(x => !x.missing) || {}).id, type, w: 1, h: "m", opts: {} }; const tab = sources.find(x => x.id === base.src); if (tab && !tab.loading && !tab.missing) Object.assign(base, dsbDefaults(type, tab, {}));
     if (!board) { const id = newBoard("Dashboard " + (D.boards.length + 1), [base]); setEdit(base.id); return id; } setBoard(board.id, b => ({ ...b, tiles: [...b.tiles, base] })); setEdit(base.id); };
   const build = (s) => { const tiles = dsbSuggest(s, s.id).map(t => ({ ...t, h: t.type === "kpi" ? "s" : "m" })); newBoard(dsbShort(s.name, 30), tiles); };
