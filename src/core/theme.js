@@ -29,8 +29,8 @@ const FONT_MONO = "'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,mo
 const THEMES = {
   dark: {
     label:"Graphite", scheme:"dark",
-    bg:"#0b0e14", surface:"#10141c", card:"#141925", raised:"#1a2030", inputBg:"#0d1119",
-    border:"#252c3a", borderHi:"#3a4458",
+    bg:"#090c12", surface:"#0f131b", card:"#151b27", raised:"#1c2333", inputBg:"#0c1018",
+    border:"#283143", borderHi:"#3f4b63", pillBorder:"#2f394d",
     text:"#e7ebf3", mid:"#a6b0c2", dim:"#8a94a8",
     gold:"#6ea8fe", goldLt:"#8fbcff", onGold:"#0b0e14",
     teal:"#3ecf8e", red:"#f26d78", blue:"#7cb8ff", purple:"#b39ddb", orange:"#f0a950", cyan:"#56c7d4",
@@ -39,19 +39,19 @@ const THEMES = {
   },
   light: {
     label:"Paper", scheme:"light",
-    // professional light: cool grey canvas, white cards with a visible edge, navy text, deep-blue accent (all text pairs pass WCAG AA)
-    bg:"#eceff4", surface:"#ffffff", card:"#ffffff", raised:"#f3f5f9", inputBg:"#ffffff",
-    border:"#d3dae5", borderHi:"#9aa7ba", pillBorder:"#c3ccd9",
+    // professional light, in three clear layers: grey-blue canvas, soft panels (header, sidebar), white cards with an edge and a shadow
+    bg:"#e6eaf1", surface:"#f5f7fb", card:"#ffffff", raised:"#edf1f7", inputBg:"#fbfcfe",
+    border:"#c9d2df", borderHi:"#8794aa", pillBorder:"#b9c3d2",
     text:"#0b1424", mid:"#38475b", dim:"#5b697d",
     gold:"#1849b8", goldLt:"#2457cf", onGold:"#ffffff",
     teal:"#04704c", red:"#b42318", blue:"#0b5cad", purple:"#5b3fb5", orange:"#9a4a05", cyan:"#0b6574",
-    focus:"#1849b8", shadow:"0 1px 2px rgba(11,20,36,.06), 0 2px 8px rgba(11,20,36,.07)", overlay:"rgba(11,20,36,.5)",
+    focus:"#1849b8", shadow:"0 1px 2px rgba(11,20,36,.08), 0 6px 18px rgba(11,20,36,.08)", overlay:"rgba(11,20,36,.5)",
     series:["#1849b8","#d0700a","#0f8a5f","#c0392b","#6f42c1","#0e7490","#a16207","#be185d","#475569","#ea580c","#4d7c0f","#4338ca","#92400e","#0f766e"],
   },
   ocean: {
     label:"Navy", scheme:"dark",
-    bg:"#07111f", surface:"#0b1829", card:"#0f1e33", raised:"#14263f", inputBg:"#091424",
-    border:"#1d2e47", borderHi:"#2f4668",
+    bg:"#06101c", surface:"#0a1727", card:"#10213a", raised:"#172b48", inputBg:"#081322",
+    border:"#21365a", borderHi:"#355180", pillBorder:"#27406a",
     text:"#e6eef8", mid:"#a3b5cb", dim:"#8497ae",
     gold:"#5ec8d8", goldLt:"#84d7e3", onGold:"#07111f",
     teal:"#3ecf8e", red:"#f26d78", blue:"#7cb8ff", purple:"#b39ddb", orange:"#f0a950", cyan:"#5ec8d8",
@@ -60,18 +60,18 @@ const THEMES = {
   },
   forest: {
     label:"Ledger", scheme:"light",
-    bg:"#f6f4ee", surface:"#fffdf8", card:"#fffdf8", raised:"#f1ede3", inputBg:"#fffdf8",
-    border:"#e2dccd", borderHi:"#c2b9a3", pillBorder:"#cfc6b2",
+    bg:"#ebe6da", surface:"#f6f2e9", card:"#fffefa", raised:"#efe9dc", inputBg:"#fffdf7",
+    border:"#d5cbb5", borderHi:"#a3967b", pillBorder:"#c6baa1",
     text:"#1c1a16", mid:"#4f4a40", dim:"#665f52",
     gold:"#0f5c4a", goldLt:"#16745e", onGold:"#ffffff",
     teal:"#0f7b55", red:"#b42318", blue:"#1f5fa8", purple:"#6b4fa0", orange:"#94540a", cyan:"#0e7280",
-    focus:"#0f5c4a", shadow:"0 1px 2px rgba(28,26,22,.06), 0 4px 12px rgba(28,26,22,.06)", overlay:"rgba(28,26,22,.45)",
+    focus:"#0f5c4a", shadow:"0 1px 2px rgba(28,26,22,.08), 0 6px 18px rgba(28,26,22,.08)", overlay:"rgba(28,26,22,.45)",
     series:["#0f5c4a","#a15c07","#1f5fa8","#b42318","#6b4fa0","#0e7280","#7a6a00","#9d3b6d","#5e5a50","#c2410c","#3f7d20","#34508f","#8c5a2b","#2f6f66"],
   },
   amber: {
     label:"Terminal", scheme:"dark",
-    bg:"#000000", surface:"#0a0a0a", card:"#101010", raised:"#1a1a1a", inputBg:"#050505",
-    border:"#2a2a2a", borderHi:"#454545",
+    bg:"#000000", surface:"#0b0b0b", card:"#131313", raised:"#1d1d1d", inputBg:"#060606",
+    border:"#2e2e2e", borderHi:"#4a4a4a", pillBorder:"#333333",
     text:"#f2f2f2", mid:"#b8b8b8", dim:"#949494",
     gold:"#ffa028", goldLt:"#ffb85c", onGold:"#000000",
     teal:"#4ade80", red:"#ff5c5c", blue:"#5cb8ff", purple:"#c49bff", orange:"#ff8c42", cyan:"#22d3ee",
@@ -124,8 +124,13 @@ const globalCSS = () => `
   input:focus,select:focus,textarea:focus{border-color:${C.gold}!important;box-shadow:0 0 0 3px ${C.gold}33!important;outline:none;}
   ::placeholder{color:${C.dim};opacity:1;}
   ::selection{background:${C.gold}44;}
-  .glass-card{transition:border-color .15s ease;}
-  .glass-card:hover{border-color:${C.borderHi}!important;}
+  .glass-card{transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease;}
+  .glass-card:hover{border-color:${C.borderHi}!important;box-shadow:${C.scheme==="light"?"0 2px 4px rgba(11,20,36,.08),0 10px 28px rgba(11,20,36,.10)":"0 2px 6px rgba(0,0,0,.45),0 12px 32px rgba(0,0,0,.35)"}!important;}
+  button:not(:disabled):active{transform:translateY(1px);}
+  [role=dialog]{animation:ecoPop .18s cubic-bezier(.2,.8,.2,1);}
+  @keyframes ecoPop{from{opacity:0;transform:translateY(6px) scale(.99)}to{opacity:1;transform:none}}
+  table tbody tr{transition:background-color .12s ease;}
+  table tbody tr:hover{background:${C.scheme==="light"?C.raised:"rgba(255,255,255,.025)"};}
   *{scrollbar-width:thin;scrollbar-color:${C.borderHi} transparent;}
   ::-webkit-scrollbar{width:10px;height:10px;}
   ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent;}

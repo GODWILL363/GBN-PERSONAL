@@ -276,9 +276,10 @@ module.exports = function registerAuthProjects(app, { sbFetch, mail }) {
       if (!Array.isArray(r) || !r.length) return deny(res, 401, "Account not found. Please sign in again.", "auth_required"); const me = { ...r[0], admin_perms: req.auth.role === "deputy" ? req.auth.perms : undefined };
       // organisation accounts: the organisation, its status and this member's role and feature access
       if (req.auth.account && req.auth.account !== "individual" && req.auth.org_id) { me.account_type = req.auth.account; me.org_access = req.auth.org_access;
-        try { const os = await sbFetch("GET", "ecoscope_orgs", null, `?id=eq.${encodeURIComponent(req.auth.org_id)}&select=id,name,status,country,kind,team_size,seats,website,about,email,created_at`);
+        try { let os = await sbFetch("GET", "ecoscope_orgs", null, `?id=eq.${encodeURIComponent(req.auth.org_id)}&select=id,name,status,country,kind,team_size,seats,website,about,email,created_at,banner`);
+          if (!Array.isArray(os)) os = await sbFetch("GET", "ecoscope_orgs", null, `?id=eq.${encodeURIComponent(req.auth.org_id)}&select=id,name,status,country,kind,team_size,seats,website,about,email,created_at`); // before supabase_upgrade_6.sql
           const ms = await sbFetch("GET", "ecoscope_org_members", null, `?org_id=eq.${encodeURIComponent(req.auth.org_id)}&username=eq.${encodeURIComponent(me.username)}&select=role`);
-          if (Array.isArray(os) && os[0]) { me.org = { ...os[0], my_role: req.auth.account === "org_owner" ? "owner" : (Array.isArray(ms) && ms[0] ? ms[0].role : "viewer") };
+          if (Array.isArray(os) && os[0]) { me.org = { ...os[0], banner: os[0].banner ? String(os[0].banner).split("|")[2] || "1" : null, my_role: req.auth.account === "org_owner" ? "owner" : (Array.isArray(ms) && ms[0] ? ms[0].role : "viewer") };
             me.org_title = undefined; me.plan = os[0].status === "active" ? "organisation" : "free"; } } catch (e) { /* organisations not set up */ } }
       else me.account_type = "individual";
       res.json(me);

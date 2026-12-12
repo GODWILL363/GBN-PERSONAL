@@ -13,7 +13,7 @@ const SUPABASE_KEY = process.env.SUPABASE_KEY || "";
 const ANTHROPIC_KEY = process.env.ANTHROPIC_KEY || "";
 
 const jsonSmall = express.json({ limit: "2mb" }), jsonBig = express.json({ limit: "25mb" });
-app.use((req, res, next) => (req.path.startsWith("/api/projects") || req.path.startsWith("/api/admin/library") ? jsonBig : jsonSmall)(req, res, next)); // projects and Vault datasets carry tables
+app.use((req, res, next) => (req.path.startsWith("/api/projects") || req.path.startsWith("/api/admin/library") || req.path.startsWith("/api/insights/indices") ? jsonBig : jsonSmall)(req, res, next)); // projects and Vault datasets carry tables
 // security headers on every response; the Content-Security-Policy is report-only for now, so it cannot break the app
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -42,6 +42,7 @@ require("./library_routes")(app, { sbFetch }); // Data Vault: admin-published da
 require("./snapshot_routes")(app, { sbFetch });     // My snapshots: saved chart pictures (see snapshot_routes.js)
 const DEPUTY = require("./deputy_routes")(app, { sbFetch, auth: AUTH, logActivity, port: PORT }); AUTH.setDeputyGate(DEPUTY.gate); // deputy admins and the approval queue
 const ORG = require("./org_routes")(app, { sbFetch, logActivity, auth: AUTH });  // Premium organisation console (see org_routes.js)
+require("./insights_routes")(app, { sbFetch, logActivity }); // Insights: the reference index and organisations' own composite indices
 require("./news_routes")(app, { sbFetch });         // What's new: update and upgrade notices under the bell (see news_routes.js)
 // AI runs only on the server's key: never store personal Anthropic keys in user settings
 app.use("/api/users", (req, res, next) => { if (req.method === "PATCH" && req.body && req.body.settings && typeof req.body.settings === "object") delete req.body.settings.anthropicKey; next(); });

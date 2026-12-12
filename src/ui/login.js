@@ -87,8 +87,8 @@ const inp = {
   outline:"none", boxSizing:"border-box", width:"100%", transition:"border-color .15s ease, box-shadow .15s ease"};
 const sel = Object.defineProperties({cursor:"pointer"}, Object.getOwnPropertyDescriptors(inp));
 const pill = (active, col=C.gold) => ({padding:"5px 11px",borderRadius:4,border:"1px solid",borderColor:active?col:(C.pillBorder||C.border),
-  background:active?`${col}${C.scheme==="light"?"14":"1f"}`:(C.scheme==="light"?C.card:"transparent"),color:active?col:(C.scheme==="light"?C.text:C.mid),fontSize:11,fontWeight:active?600:500,cursor:"pointer",
-  boxShadow:C.scheme==="light"&&!active?"0 1px 0 rgba(11,20,36,.04)":"none",
+  background:active?`${col}${C.scheme==="light"?"1c":"26"}`:(C.scheme==="light"?C.raised:"transparent"),color:active?(C.scheme==="light"?ink(col):col):(C.scheme==="light"?C.text:C.mid),fontSize:11,fontWeight:active?600:500,cursor:"pointer",
+  boxShadow:active?`inset 0 0 0 1px ${col}55`:(C.scheme==="light"?"0 1px 0 rgba(11,20,36,.05)":"none"),
   fontFamily:C.font,transition:"background-color .15s, border-color .15s, color .15s",whiteSpace:"nowrap"});
 const btn = (col=C.gold) => ({background:col,color:C.onGold,border:`1px solid ${col}`,borderRadius:6,padding:"9px 18px",
   fontSize:13,fontWeight:600,fontFamily:C.font,cursor:"pointer",letterSpacing:"0.01em",boxShadow:"none"});

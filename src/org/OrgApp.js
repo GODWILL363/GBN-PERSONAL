@@ -2,12 +2,13 @@
 // members it invited) land here instead of the individual app. It has its own header and sections:
 // Home (overview and usage), Workspace (all EcoScope analysis tools, inside the organisation), Team (members, invitations,
 // roles, titles, feature access, seats), Projects, Activity, Data & rules, and Profile. Computers only (1024 px and wider).
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { US } from "../core/store";
-import { C, COUNTRIES, Ico } from "../core/theme";
+import { C, COUNTRIES, Ico, applyTheme, globalCSS } from "../core/theme";
 import { btn, inp, pill, sel } from "../ui/login";
 import { Dashboard } from "../dashboard/Dashboard";
+import { Insights } from "./Insights";
 
 const MIN_W = 1024;
 const KINDS = ["University", "Research institute", "Think tank", "Government ministry or agency", "Central bank", "Statistics office", "International organisation", "NGO or foundation", "Bank or financial firm", "Company", "Consultancy", "Other"];
@@ -20,7 +21,18 @@ const ROLE_INFO = {
 const ROLE_COL = { owner: () => C.purple, admin: () => C.gold, researcher: () => C.teal, viewer: () => C.blue };
 const FEATURE_ICON = { finance: "chart", impact: "compare", ecoscript: "sheet", ai: "sparkle", share: "users" };
 const DEFAULT_ACCESS = (role) => ({ finance: true, impact: true, ecoscript: true, ai: true, share: role !== "viewer" });
-const NAV = [["home", "Home", "dash"], ["workspace", "Workspace", "chart"], ["team", "Team", "users"], ["projects", "Projects", "briefcase"], ["activity", "Activity", "clipboard"], ["data", "Data & rules", "lock"], ["profile", "Profile", "building"]];
+const NAV = [["home", "Home", "dash"], ["insights", "Insights", "globe"], ["workspace", "My tools", "chart"], ["team", "Team", "users"], ["projects", "Projects", "briefcase"], ["activity", "Activity", "clipboard"], ["data", "Resources", "book"], ["support", "Support", "message"], ["profile", "Profile", "settings"]];
+// banner text per section (the artwork or the organisation's own photo sits behind it)
+const HERO = {
+  home: { art: "city", title: (o) => o.name, lines: (o) => [[o.kind, o.country].filter(Boolean).join(" · ") || "Organisation workspace", "Your team's home on EcoScope: activity, projects and shared data in one place."] },
+  insights: { art: "dusk", title: () => "Insights", lines: () => ["Your organisation's composite indices, computed for every country.", "Build one in My tools (Composite → Send to Insights) or here with your own data, weights and countries.", "Compare countries and regions with maps, rankings, trends and scorecards."] },
+  team: { art: "grid", title: () => "Team", lines: () => ["Invite colleagues by email. Each gets their own login.", "Choose each person's role and the tools they can use."] },
+  projects: { art: "city", title: () => "Team projects", lines: () => ["Share your projects with the whole organisation.", "Admins and researchers edit; viewers read."] },
+  activity: { art: "grid", title: () => "Activity", lines: () => ["Everything your team did, by day and by member."] },
+  data: { art: "dusk", title: () => "Resources", lines: () => ["Organisation datasets, roles and the rules for who can change what."] },
+  support: { art: "city", title: () => "Support", lines: () => ["We are here to help your team get the most from EcoScope."] },
+  profile: { art: "dusk", title: () => "Profile", lines: () => ["Your organisation's details, banner and your own job title."] },
+};
 
 const ago = (t) => { if (!t) return "never"; const s = (Date.now() - new Date(t).getTime()) / 1000; if (s < 60) return "just now"; if (s < 3600) return `${Math.floor(s / 60)} min ago`; if (s < 86400) return `${Math.floor(s / 3600)} h ago`; if (s < 30 * 86400) return `${Math.floor(s / 86400)} d ago`; return new Date(t).toLocaleDateString(); };
 const initials = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "?";
@@ -55,63 +67,120 @@ const OrgMark = ({ name, size = 36 }) => <div aria-hidden="true" style={{ width:
 const CSS = `@keyframes ecoOrgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}} .eco-org-sec{animation:ecoOrgIn .22s cubic-bezier(.2,.8,.2,1)} .eco-org-lift{transition:transform .15s ease,border-color .15s ease} .eco-org-lift:hover{transform:translateY(-2px);border-color:${C.borderHi}} .eco-org-row:hover{background:${C.surface}} .eco-org-nav:focus-visible,.eco-org-row button:focus-visible{outline:2px solid ${C.gold};outline-offset:2px} @media (prefers-reduced-motion:reduce){.eco-org-sec{animation:none}.eco-org-lift{transition:none}.eco-org-lift:hover{transform:none}}`;
 
 // ══════════════════════════════════════════════
+// ── original banner artwork (SVG): a city at golden hour, hills at dusk, and a data grid ──
+const rnd = (seed) => { let x = seed; return () => (x = (x * 16807) % 2147483647) / 2147483647; };
+function Art({ kind }) {
+  const r = rnd(kind === "city" ? 7 : kind === "dusk" ? 11 : 23);
+  if (kind === "city") { const blds = []; let x = -20; while (x < 1600) { const w = 40 + r() * 90, h = 90 + r() * 230, hue = [36, 30, 42, 18, 200][Math.floor(r() * 5)], light = 55 + r() * 25; blds.push({ x, w, h, col: `hsl(${hue} ${hue === 200 ? 25 : 55}% ${light}%)` }); x += w - 4; }
+    return (<svg viewBox="0 0 1600 360" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} aria-hidden="true">
+      <defs><linearGradient id="skyA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#6fa8d6" /><stop offset=".65" stopColor="#f3c98b" /><stop offset="1" stopColor="#f0a35e" /></linearGradient></defs>
+      <rect width="1600" height="360" fill="url(#skyA)" />
+      {blds.map((b, i) => <g key={i}><rect x={b.x} y={360 - b.h} width={b.w} height={b.h} fill={b.col} />
+        {Array.from({ length: Math.floor(b.h / 26) }, (_, j) => Array.from({ length: Math.floor(b.w / 18) }, (_, k) => <rect key={`${j}-${k}`} x={b.x + 6 + k * 18} y={360 - b.h + 10 + j * 26} width="9" height="13" fill={(i + j + k) % 5 ? "#3b3a45" : "#ffe7a8"} opacity=".55" />))}</g>)}
+      <rect width="1600" height="360" fill="#000" opacity=".06" /></svg>); }
+  if (kind === "dusk") return (<svg viewBox="0 0 1600 360" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} aria-hidden="true">
+    <defs><linearGradient id="skyB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#c98a5a" /><stop offset=".55" stopColor="#efa35a" /><stop offset="1" stopColor="#f6c77d" /></linearGradient><radialGradient id="sunB" cx="50%" cy="50%" r="50%"><stop offset="0" stopColor="#fff4d6" /><stop offset="1" stopColor="#fff4d6" stopOpacity="0" /></radialGradient></defs>
+    <rect width="1600" height="360" fill="url(#skyB)" /><circle cx="1180" cy="250" r="160" fill="url(#sunB)" /><circle cx="1180" cy="250" r="46" fill="#fff1cf" opacity=".85" />
+    <path d="M0 300 C 200 220 380 240 560 280 S 900 230 1100 270 S 1400 240 1600 260 V360 H0Z" fill="#6b3e2e" opacity=".55" />
+    <path d="M0 330 C 260 260 420 300 640 310 S 1000 270 1240 320 S 1500 300 1600 310 V360 H0Z" fill="#3a2420" opacity=".8" />
+    <path d="M0 250 C 120 180 240 210 330 260 L 0 360Z" fill="#2a1a17" /></svg>);
+  const pts = Array.from({ length: 46 }, () => [r() * 1600, 30 + r() * 300]);
+  return (<svg viewBox="0 0 1600 360" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} aria-hidden="true">
+    <defs><linearGradient id="skyC" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#1f4f66" /><stop offset=".6" stopColor="#2f7d86" /><stop offset="1" stopColor="#79bf96" /></linearGradient></defs>
+    <rect width="1600" height="360" fill="url(#skyC)" />
+    {Array.from({ length: 33 }, (_, i) => <line key={i} x1={i * 50} y1="0" x2={i * 50} y2="360" stroke="#fff" opacity=".05" />)}{Array.from({ length: 8 }, (_, i) => <line key={i} x1="0" y1={i * 50} x2="1600" y2={i * 50} stroke="#fff" opacity=".05" />)}
+    {pts.map((p, i) => { const q = pts[(i * 7 + 3) % pts.length]; return <line key={i} x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} stroke="#cfeee6" opacity=".14" />; })}
+    {pts.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={2 + (i % 5) * 1.6} fill={["#f0a654", "#cfeee6", "#79bf96", "#ffffff"][i % 4]} opacity=".7" />)}
+    {Array.from({ length: 28 }, (_, i) => { const h = 30 + r() * 120; return <rect key={i} x={40 + i * 56} y={360 - h} width="30" height={h} fill="#ffffff" opacity=".1" rx="3" />; })}</svg>);
+}
+function Hero({ kind, photo, title, lines, children }) {
+  return (<div style={{ position: "relative", minHeight: 300, overflow: "hidden", background: "#334" }}>
+    {photo ? <img src={photo} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} /> : <Art kind={kind} />}
+    <div style={{ position: "relative", padding: "52px 64px 52px 64px", display: "flex" }}>
+      <div className="eco-org-sec" style={{ background: C.card, borderRadius: 22, padding: "30px 34px", maxWidth: 820, width: "100%", boxShadow: "0 12px 40px rgba(0,0,0,.18)" }}>
+        <h1 style={{ margin: 0, fontSize: 34, fontWeight: 500, lineHeight: 1.15, letterSpacing: "-.01em", color: C.text }}>{title}</h1>
+        <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 8 }}>{lines.filter(Boolean).map((l, i) => <div key={i} style={{ color: C.mid, fontSize: 15, fontWeight: 300 }}>{l}</div>)}</div>
+        {children}
+      </div>
+    </div>
+  </div>);
+}
+// the organisation's own banner photo, fetched with the sign-in token and shown from memory
+const useBanner = (version) => { const [url, setUrl] = useState(null);
+  useEffect(() => { if (!version) { setUrl(null); return; } let alive = true, u = null;
+    fetch(`/api/org/banner?v=${encodeURIComponent(version)}`).then(r => (r.status === 200 ? r.blob() : null)).then(b => { if (alive && b) { u = URL.createObjectURL(b); setUrl(u); } }).catch(() => {});
+    return () => { alive = false; if (u) URL.revokeObjectURL(u); }; }, [version]); return url; };
+
+// ══════════════════════════════════════════════
 export function OrgApp({ user, onLogout }) {
   const wide = useWide();
   const [me, setMe] = useState(null); const [err, setErr] = useState(""); const [sec, setSec] = useState("home"); const [seenWs, setSeenWs] = useState(false);
-  const [toast, setToast] = useState(null); const [menu, setMenu] = useState(false);
+  const [toast, setToast] = useState(null); const mainRef = useRef(null);
   const say = useCallback((msg, type = "ok") => { setToast({ msg, type }); setTimeout(() => setToast(null), 3800); }, []);
   const reload = useCallback(async () => { try { await US.orgJoin(); } catch (e) { /* not a member yet */ } const m = await US.me(); if (m) setMe(m); else setErr("Could not load your organisation. Please sign in again."); }, []);
   useEffect(() => { reload(); const t = setInterval(reload, 120000); return () => clearInterval(t); }, [reload]);
   useEffect(() => { if (sec === "workspace") setSeenWs(true); }, [sec]);
-  const go = useCallback((s) => { setSec(s); setMenu(false); window.scrollTo({ top: 0 }); }, []);
+  const go = useCallback((s) => { setSec(s); if (mainRef.current) mainRef.current.scrollTo({ top: 0 }); }, []);
+  const theme = (me && me.settings && me.settings.theme) || (user.settings && user.settings.theme) || "dark";
+  useMemo(() => applyTheme(theme), [theme]);
+  const photo = useBanner(me && me.org && me.org.banner);
 
   if (!wide) return (<div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: C.font, display: "flex", alignItems: "center", justifyContent: "center", padding: 28 }}>
+    <style>{globalCSS()}</style>
     <div style={{ maxWidth: 380, textAlign: "center" }}>
       <div style={{ fontSize: 34, color: C.gold, marginBottom: 12 }}><Ico n="display" /></div>
       <h1 style={{ margin: "0 0 8px", fontSize: 19 }}>Please open this on a computer</h1>
-      <p style={{ color: C.mid, fontSize: 13, lineHeight: 1.6, margin: "0 0 18px" }}>Organisation workspaces need a screen at least {MIN_W} pixels wide for the team tables, charts and analysis tools. Sign in again from a laptop or desktop.</p>
+      <p style={{ color: C.mid, fontSize: 13, lineHeight: 1.6, margin: "0 0 18px" }}>Organisation workspaces need a screen at least {MIN_W} pixels wide for the team tables, maps, charts and analysis tools. Sign in again from a laptop or desktop.</p>
       <button onClick={onLogout} style={{ ...btn(), padding: "10px 22px" }}>Sign out</button>
     </div></div>);
-  if (!me) return <div role="status" style={{ minHeight: "100vh", background: C.bg, color: C.mid, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: C.font, fontSize: 13 }}>{err || "Opening your organisation…"}</div>;
+  if (!me) return <div role="status" style={{ minHeight: "100vh", background: C.bg, color: C.mid, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: C.font, fontSize: 13 }}><style>{globalCSS()}</style>{err || "Opening your organisation…"}</div>;
   const org = me.org || {}; const role = org.my_role || "viewer"; const isAdmin = role === "owner" || role === "admin";
   const fullUser = { ...user, ...me, account_type: me.account_type, org: me.org, org_access: me.org_access };
   if (org.status !== "active") return <Pending org={org} isAdmin={isAdmin} onLogout={onLogout} onSaved={reload} />;
-  const nav = NAV;
+  const h = HERO[sec];
+  const sideBg = C.scheme === "light" ? C.card : C.surface;
 
   return (
-    <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: C.font }}>
-      <style>{CSS}</style>
-      <header style={{ position: "sticky", top: 0, zIndex: 300, display: "flex", alignItems: "center", gap: 18, padding: "0 22px", height: 56, borderBottom: `1px solid ${C.border}`, background: `linear-gradient(90deg, ${C.surface}, ${C.card})`, boxShadow: "0 1px 0 rgba(0,0,0,.15)" }}>
-        <button onClick={() => go("home")} aria-label="Organisation home" style={{ display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer", color: C.text, padding: 0, minWidth: 0 }}>
-          <OrgMark name={org.name} />
-          <div style={{ textAlign: "left", minWidth: 0 }}><div style={{ fontWeight: 700, fontSize: 14, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 260 }}>{org.name}</div>
-            <div style={{ fontSize: 9, color: C.dim, fontFamily: C.mono, letterSpacing: ".14em" }}>ORGANISATION WORKSPACE · ECOSCOPE</div></div>
+    <div style={{ position: "fixed", inset: 0, display: "flex", background: C.bg, color: C.text, fontFamily: C.font }}>
+      <style>{globalCSS()}{CSS}</style>
+      <aside aria-label="Organisation navigation" style={{ width: 236, flexShrink: 0, background: sideBg, borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", padding: "26px 16px 18px", gap: 4, boxShadow: C.scheme === "light" ? "2px 0 10px rgba(11,20,36,.04)" : "none" }}>
+        <button onClick={() => go("home")} aria-label="Organisation home" style={{ display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", cursor: "pointer", color: C.text, padding: "0 6px 22px", textAlign: "left" }}>
+          <OrgMark name={org.name} size={42} />
+          <div style={{ minWidth: 0 }}><div style={{ fontWeight: 800, fontSize: 14, lineHeight: 1.15, color: C.scheme === "light" ? "#1b6f7a" : C.cyan, textTransform: "uppercase", letterSpacing: ".02em" }}>{org.name}</div>
+            <div style={{ fontSize: 9, color: C.dim, letterSpacing: ".14em", marginTop: 3 }}>ON ECOSCOPE</div></div>
         </button>
-        <nav aria-label="Organisation" style={{ display: "flex", gap: 2, flex: 1, justifyContent: "center" }}>
-          {nav.map(([k, l, ic]) => <button key={k} className="eco-org-nav" onClick={() => go(k)} aria-current={sec === k ? "page" : undefined}
-            style={{ display: "flex", alignItems: "center", gap: 7, padding: "8px 12px", borderRadius: 7, border: "none", cursor: "pointer", fontSize: 13, fontWeight: sec === k ? 700 : 500, background: sec === k ? `${C.gold}18` : "transparent", color: sec === k ? C.gold : C.mid, transition: "background .15s,color .15s" }}><Ico n={ic} />{l}</button>)}
-        </nav>
-        <div style={{ position: "relative" }}>
-          <button onClick={() => setMenu(v => !v)} aria-haspopup="menu" aria-expanded={menu} aria-label="Account menu" style={{ display: "flex", alignItems: "center", gap: 9, background: "none", border: `1px solid ${C.border}`, borderRadius: 8, padding: "5px 10px 5px 5px", cursor: "pointer", color: C.text }}>
-            <Avatar name={me.username} size={28} /><div style={{ textAlign: "left" }}><div style={{ fontSize: 12, fontWeight: 600 }}>{me.username}</div><div style={{ fontSize: 10, color: C.dim }}>{role === "owner" ? "Account owner" : role}</div></div></button>
-          {menu && <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", width: 250, background: C.surface, border: `1px solid ${C.borderHi}`, borderRadius: 8, boxShadow: C.shadow, padding: 6, zIndex: 320 }}>
-            <div style={{ padding: "8px 10px 10px", borderBottom: `1px solid ${C.border}`, marginBottom: 4 }}><div style={{ fontWeight: 700, fontSize: 13 }}>{me.username}</div><div style={{ color: C.dim, fontSize: 11 }}>{me.email}</div><div style={{ marginTop: 6 }}><RoleTag role={role} /></div></div>
-            {[["My profile in the organisation", () => go("profile")], ["Open the workspace", () => go("workspace")], ...(isAdmin ? [["Invite a team member", () => go("team")]] : []), [`Sign out`, onLogout]].map(([l, f]) =>
-              <button key={l} role="menuitem" onClick={f} style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 10px", border: "none", background: "none", color: l === "Sign out" ? C.red : C.text, fontSize: 13, cursor: "pointer", borderRadius: 6 }}>{l}</button>)}
-          </div>}
-        </div>
-      </header>
-      {seenWs && <div style={{ display: sec === "workspace" ? "block" : "none" }}><Dashboard user={fullUser} onLogout={onLogout} orgMode onOrgNav={go} /></div>}
-      {sec !== "workspace" && <main style={{ maxWidth: 1320, margin: "0 auto", padding: "22px 26px 40px" }}>
-        <div key={sec} className="eco-org-sec" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {sec === "home" && <Home me={me} org={org} isAdmin={isAdmin} go={go} />}
-          {sec === "team" && <Team me={me} isAdmin={isAdmin} say={say} />}
-          {sec === "projects" && <Projects role={role} say={say} go={go} />}
-          {sec === "activity" && <Activity isAdmin={isAdmin} />}
-          {sec === "data" && <DataRules />}
-          {sec === "profile" && <Profile me={me} org={org} isAdmin={isAdmin} say={say} onSaved={reload} />}
-        </div>
-      </main>}
+        {NAV.map(([k, l, ic], i) => <button key={k} className="eco-org-nav" onClick={() => go(k)} aria-current={sec === k ? "page" : undefined}
+          style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 12px", marginTop: i === 7 ? 18 : 0, borderRadius: 8, border: "none", cursor: "pointer", fontSize: 14, textAlign: "left", fontWeight: sec === k ? 600 : 400, background: sec === k ? (C.scheme === "light" ? "#e4f1f2" : `${C.cyan}1c`) : "transparent", color: sec === k ? (C.scheme === "light" ? "#14606a" : C.cyan) : C.mid, transition: "background .15s,color .15s" }}>
+          <span style={{ fontSize: 16, width: 18, display: "inline-flex", justifyContent: "center" }}><Ico n={ic} /></span>{l}</button>)}
+        <button onClick={onLogout} className="eco-org-nav" style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 14, background: "transparent", color: C.mid, textAlign: "left" }}><span style={{ width: 18, textAlign: "center" }}>⇤</span>Log out</button>
+        <div style={{ flex: 1 }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 9, padding: "10px 8px", borderTop: `1px solid ${C.border}` }}><Avatar name={me.username} size={30} /><div style={{ minWidth: 0 }}><div style={{ fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" }}>{me.username}</div><div style={{ fontSize: 10, color: C.dim }}>{role === "owner" ? "Account owner" : role}</div></div></div>
+      </aside>
+      <div id="org-main" ref={mainRef} style={{ flex: 1, minWidth: 0, overflowY: sec === "workspace" ? "hidden" : "auto", overflowX: "hidden", position: "relative" }}>
+        {seenWs && <div style={{ display: sec === "workspace" ? "block" : "none", height: "100%" }}><Dashboard user={fullUser} onLogout={onLogout} orgMode onOrgNav={go} /></div>}
+        {sec !== "workspace" && <>
+          <Hero kind={h.art} photo={photo} title={h.title(org)} lines={h.lines(org)}>
+            {sec === "home" && <div style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
+              <button onClick={() => go("insights")} style={{ ...btn(), padding: "10px 18px", fontSize: 13 }}>Explore Insights</button>
+              <button onClick={() => go("workspace")} style={{ ...pill(false), padding: "10px 16px", fontSize: 13 }}>Open my tools</button>
+              {isAdmin && <button onClick={() => go("team")} style={{ ...pill(false, C.purple), padding: "10px 16px", fontSize: 13 }}>+ Invite a member</button>}</div>}
+          </Hero>
+          <div style={{ maxWidth: sec === "insights" ? 1340 : 1240, margin: "0 auto", padding: "30px 34px 60px" }}>
+            <div key={sec} className="eco-org-sec" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              {sec === "home" && <Home me={me} org={org} isAdmin={isAdmin} go={go} />}
+              {sec === "insights" && <>
+                <div style={{ textAlign: "center", color: C.mid, fontSize: 13, marginBottom: 4 }}>Our interactive tool is <b style={{ color: C.text }}>only available on a computer</b> for the best experience.</div>
+                <Insights onOpenWorkspace={() => go("workspace")} /></>}
+              {sec === "team" && <Team me={me} isAdmin={isAdmin} say={say} />}
+              {sec === "projects" && <Projects role={role} say={say} go={go} />}
+              {sec === "activity" && <Activity isAdmin={isAdmin} />}
+              {sec === "data" && <DataRules />}
+              {sec === "support" && <Support org={org} go={go} />}
+              {sec === "profile" && <Profile me={me} org={org} isAdmin={isAdmin} say={say} onSaved={reload} />}
+            </div>
+          </div>
+        </>}
+      </div>
       {toast && <div role="status" style={{ position: "fixed", bottom: 22, right: 22, zIndex: 500, background: C.surface, border: `1px solid ${toast.type === "err" ? C.red : C.teal}66`, color: toast.type === "err" ? C.red : C.teal, borderRadius: 8, padding: "10px 16px", fontSize: 12, boxShadow: C.shadow, maxWidth: 420 }}>{toast.msg}</div>}
     </div>);
 }
@@ -119,8 +188,8 @@ export function OrgApp({ user, onLogout }) {
 // ── waiting for approval: the owner can complete the profile meanwhile ──
 function Pending({ org, isAdmin, onLogout, onSaved }) {
   const blocked = org.status === "suspended" || org.status === "rejected";
-  return (<div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: C.font, display: "flex", justifyContent: "center", padding: "48px 20px" }}>
-    <style>{CSS}</style>
+  return (<div style={{ position: "fixed", inset: 0, overflowY: "auto", background: C.bg, color: C.text, fontFamily: C.font, display: "flex", justifyContent: "center", padding: "48px 20px" }}>
+    <style>{globalCSS()}{CSS}</style>
     <div style={{ width: "100%", maxWidth: 760, display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 14 }}><OrgMark name={org.name} size={48} /><div style={{ flex: 1 }}><div style={{ fontSize: 20, fontWeight: 700 }}>{org.name || "Your organisation"}</div><div style={{ color: C.dim, fontSize: 11, fontFamily: C.mono, letterSpacing: ".12em" }}>ORGANISATION ACCOUNT</div></div>
         <button onClick={onLogout} style={{ ...pill(false), padding: "7px 14px" }}>Sign out</button></div>
@@ -141,14 +210,7 @@ function Home({ me, org, isAdmin, go }) {
   useEffect(() => { let alive = true; const load = async () => { try { const r = await US.orgOverview(days); if (alive) { setD(r); setErr(""); } } catch (e) { if (alive) setErr(e.message); } }; load(); const t = setInterval(load, 30000); return () => { alive = false; clearInterval(t); }; }, [days]);
   const missing = !org.country || !org.kind || !org.team_size; const tick = { fill: C.dim, fontSize: 10, fontFamily: C.mono };
   return (<>
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
-      <div><div style={{ color: C.dim, fontSize: 11, fontFamily: C.mono, letterSpacing: ".1em", textTransform: "uppercase" }}>{[org.kind, org.country].filter(Boolean).join(" · ") || "Organisation"}</div>
-        <h1 style={{ margin: "4px 0 0", fontSize: 24, fontWeight: 700, letterSpacing: "-.01em" }}>{greet()}, {me.username}</h1></div>
-      <div style={{ display: "flex", gap: 8 }}>
-        <button onClick={() => go("workspace")} style={{ ...btn(), padding: "9px 18px", fontSize: 13, display: "flex", gap: 7, alignItems: "center" }}><Ico n="chart" /> Open the workspace</button>
-        {isAdmin && <button onClick={() => go("team")} style={{ ...pill(false, C.purple), padding: "9px 16px", fontSize: 13 }}>+ Invite a member</button>}
-      </div>
-    </div>
+    <h2 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{greet()}, {me.username}</h2>
     {isAdmin && missing && <div style={{ background: `${C.gold}12`, border: `1px solid ${C.gold}44`, borderRadius: 8, padding: "10px 14px", fontSize: 12, color: C.gold, display: "flex", justifyContent: "space-between", alignItems: "center" }}>Complete the organisation profile (country, type of organisation, team size).<button onClick={() => go("profile")} style={{ ...pill(false, C.gold), padding: "4px 12px" }}>Complete profile</button></div>}
     {err && <div style={{ color: C.red, fontSize: 12 }}>{err}</div>}
     {!d ? <div role="status" style={{ color: C.mid, fontSize: 13 }}>Loading…</div> : <>
@@ -208,7 +270,7 @@ function Team({ me, isAdmin, say }) {
     if (r) { say(r.emailed ? `Invitation emailed to ${f.email.trim()}` : "Invitation created. Email is not set up, so copy the link below and send it yourself."); setLink(r.link || ""); setF({ email: "", title: "", role: "researcher", access: DEFAULT_ACCESS("researcher") }); } };
   return (<>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12 }}>
-      <div><h1 style={{ margin: 0, fontSize: 20 }}>Team</h1><div style={{ color: C.mid, fontSize: 12, marginTop: 4 }}>Each member has their own organisation login. {isAdmin ? "You decide their role and which tools they can use." : "Organisation admins manage roles and access."}</div></div>
+      <div><h2 style={{ margin: 0, fontSize: 17 }}>Members and invitations</h2><div style={{ color: C.mid, fontSize: 12, marginTop: 4 }}>Each member has their own organisation login. {isAdmin ? "You decide their role and which tools they can use." : "Organisation admins manage roles and access."}</div></div>
       <div style={{ minWidth: 260 }}>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: C.mid, marginBottom: 5 }}><span>Seats</span><span style={{ fontFamily: C.mono, color: full ? C.red : C.text }}>{t.used} / {t.seats}</span></div>
         <div style={{ height: 8, background: C.border, borderRadius: 4, overflow: "hidden" }}><div style={{ width: `${Math.min(100, 100 * t.used / t.seats)}%`, height: "100%", background: full ? C.red : `linear-gradient(90deg, ${C.teal}, ${C.purple})`, transition: "width .5s ease" }} /></div>
@@ -273,7 +335,6 @@ function Projects({ role, say, go }) {
   useEffect(() => { load(); }, [load]);
   if (!d) return <div role="status" style={{ color: C.mid, fontSize: 13 }}>Loading projects…</div>;
   return (<>
-    <h1 style={{ margin: 0, fontSize: 20 }}>Team projects</h1>
     <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 14, alignItems: "start" }}>
       <Panel title={`Shared inside the organisation (${d.teamProjects.length})`}>
         {!d.teamProjects.length ? <div style={{ color: C.dim, fontSize: 12, padding: "14px 0" }}>Nothing shared yet.</div> :
@@ -303,7 +364,7 @@ function Activity({ isAdmin }) {
   const shown = (items || []).filter(a => !q || `${a.action} ${a.detail || ""}`.toLowerCase().includes(q.toLowerCase()));
   const byDay = useMemo(() => { const g = {}; shown.forEach(a => { const k = String(a.ts).slice(0, 10); (g[k] = g[k] || []).push(a); }); return Object.entries(g); }, [shown]);
   return (<>
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><h1 style={{ margin: 0, fontSize: 20 }}>Activity</h1>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><h2 style={{ margin: 0, fontSize: 17 }}>Team activity</h2>
       <div style={{ display: "flex", gap: 8 }}><input value={q} onChange={e => setQ(e.target.value)} placeholder="Filter actions" aria-label="Filter actions" style={{ ...inp, width: 200, marginBottom: 0, padding: "7px 10px", fontSize: 12 }} />
         <select value={who} onChange={e => setWho(e.target.value)} aria-label="Member" style={{ ...sel, width: 180, marginBottom: 0, padding: "7px 8px", fontSize: 12 }}><option value="">Everyone</option>{team.map(m => <option key={m.username}>{m.username}</option>)}</select></div></div>
     <Panel>
@@ -323,7 +384,6 @@ function Activity({ isAdmin }) {
 function DataRules() {
   const [d, setD] = useState(null); useEffect(() => { US.orgOverview(30).then(setD).catch(() => setD({ datasets: [] })); }, []);
   return (<>
-    <h1 style={{ margin: 0, fontSize: 20 }}>Data & rules</h1>
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, alignItems: "start" }}>
       <Panel title="Organisation datasets">
         {!d ? <div style={{ color: C.mid, fontSize: 12 }}>Loading…</div> : !d.datasets.length ? <div style={{ color: C.dim, fontSize: 12, lineHeight: 1.6 }}>No Data Vault datasets are assigned to your organisation yet. The EcoScope team can publish datasets for your organisation only; your team then finds them in the workspace under Data Vault.</div> :
@@ -364,8 +424,8 @@ function Profile({ me, org, isAdmin, say, onSaved }) {
   const [title, setTitle] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => { US.orgTeam().then(t => { const m = (t.members || []).find(x => x.username === me.username); setTitle((m && m.title) || ""); }).catch(() => {}); }, [me.username]);
   return (<>
-    <h1 style={{ margin: 0, fontSize: 20 }}>Profile</h1>
     <ProfileForm org={org} editable={isAdmin} onSaved={onSaved} say={say} />
+    {isAdmin && <BannerUpload org={org} say={say} onSaved={onSaved} />}
     <Panel title="You in this organisation">
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 14, alignItems: "end" }}>
         <Field label="Login"><div style={{ fontSize: 13, padding: "9px 0" }}>{me.username} · {me.email}</div></Field>
@@ -378,4 +438,28 @@ function Profile({ me, org, isAdmin, say, onSaved }) {
       <div style={{ color: C.mid, fontSize: 13, lineHeight: 1.6 }}><b style={{ color: C.text }}>Organisation</b> · {org.seats || 10} seats. Every team member gets the Premium tools their admins allow, inside this workspace.</div>
     </Panel>
   </>);
+}
+
+// ── Support ──
+function Support({ org, go }) {
+  const card = (icon, title, text, action) => (<Panel><div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}><span style={{ fontSize: 22, color: C.gold }}><Ico n={icon} /></span><div style={{ flex: 1 }}><div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>{title}</div><div style={{ color: C.mid, fontSize: 13, lineHeight: 1.6 }}>{text}</div>{action}</div></div></Panel>);
+  return (<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14 }}>
+    {card("mail", "Email the EcoScope team", <>Write to <a href={`mailto:support@iesgdi.org?subject=${encodeURIComponent(`EcoScope support: ${org.name || "organisation"}`)}`}>support@iesgdi.org</a> for seats, organisation datasets, invoices or anything that is not working. Please include your organisation's name.</>)}
+    {card("message", "Live chat and the help assistant", "Open My tools and press Help (bottom right). The assistant knows every feature and can open the right screen for you; the Support tab inside it reaches the EcoScope team in real time.", <button onClick={() => go("workspace")} style={{ ...pill(false), marginTop: 10, padding: "6px 12px" }}>Open my tools →</button>)}
+    {card("book", "How the index is made", "The Insights tab explains the EcoScope Development Index: its pillars, indicators, scaling and tiers.", <button onClick={() => go("insights")} style={{ ...pill(false), marginTop: 10, padding: "6px 12px" }}>Open Insights →</button>)}
+    {card("users", "Team access", "Organisation admins manage logins, roles and tools under Team. The account owner always keeps full access.", <button onClick={() => go("team")} style={{ ...pill(false), marginTop: 10, padding: "6px 12px" }}>Open Team →</button>)}
+  </div>);
+}
+function BannerUpload({ org, say, onSaved }) {
+  const ref = useRef(null); const [busy, setBusy] = useState(false);
+  const upload = async (f) => { if (!f) return; if (f.size > 3 * 1024 * 1024) return say("The picture is larger than 3 MB.", "err"); if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return say("Use a JPEG, PNG or WebP picture.", "err");
+    setBusy(true); try { const r = await fetch("/api/org/banner", { method: "POST", headers: { "Content-Type": f.type }, body: f }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Upload failed."); say("Banner updated"); onSaved && onSaved(); } catch (e) { say(e.message, "err"); } setBusy(false); };
+  return (<Panel title="Banner photo">
+    <div style={{ color: C.mid, fontSize: 12, lineHeight: 1.6 }}>Shown at the top of every page of your workspace. Use a wide photo you have the right to use (for example your campus or city), at least 1600 × 400 pixels, JPEG, PNG or WebP, up to 3 MB. Without one, EcoScope shows its own artwork.</div>
+    <div style={{ display: "flex", gap: 8 }}>
+      <input ref={ref} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e => { upload(e.target.files[0]); e.target.value = ""; }} />
+      <button disabled={busy} onClick={() => ref.current && ref.current.click()} style={{ ...btn(), padding: "8px 16px", fontSize: 12 }}>{busy ? "Uploading…" : org.banner ? "Replace the photo" : "Upload a photo"}</button>
+      {org.banner && <button disabled={busy} onClick={async () => { setBusy(true); try { await fetch("/api/org/banner", { method: "DELETE" }); say("Banner removed"); onSaved && onSaved(); } catch (e) { say(e.message, "err"); } setBusy(false); }} style={{ ...pill(false, C.red), color: C.red, padding: "8px 14px" }}>Use EcoScope artwork</button>}
+    </div>
+  </Panel>);
 }

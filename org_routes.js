@@ -7,6 +7,7 @@
 // (supabase_upgrade_5.sql). Usage in server.js:  require("./org_routes")(app, { sbFetch, logActivity, auth: AUTH });
 
 const crypto = require("crypto");
+const express = require("express");
 
 module.exports = function registerOrgs(app, { sbFetch, logActivity, auth }) {
   const enc = encodeURIComponent; const clean = (s, n) => String(s ?? "").trim().slice(0, n);
@@ -155,6 +156,25 @@ module.exports = function registerOrgs(app, { sbFetch, logActivity, auth }) {
       const now = new Date().toISOString(); let added = 0;
       for (const x of mem) { if (ex.includes(x.username)) continue; const r = await sbFetch("POST", "ecoscope_project_members", { project_id: p.id, username: x.username, role: x.role === "viewer" ? "viewer" : "editor", invited_by: req.auth.username, created_at: now }); if (Array.isArray(r)) added++; }
       log(req.auth.username, "Project shared with organisation", `${p.name} → ${m.org.name} (${added} added)`); res.json({ ok: true, added }); } catch (e) { fail(res, e, "share the project"); } });
+
+  // ── banner photo for the organisation workspace (admins upload; members read). Bytes in Supabase Storage. ──
+  const BLOB = (() => { try { return require("./blob_store")(); } catch (e) { return null; } })();
+  const sniff = (b) => (b[0] === 0xff && b[1] === 0xd8 ? "image/jpeg" : b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? "image/png" : b.slice(0, 4).toString() === "RIFF" && b.slice(8, 12).toString() === "WEBP" ? "image/webp" : null);
+  app.post("/api/org/banner", express.raw({ type: () => true, limit: 3 * 1024 * 1024 + 1024 }), async (req, res) => { const m = await mine(req, res, true, false); if (!m) return;
+    try { if (!BLOB || !BLOB.enabled) return deny(res, 503, "File storage is not set up on this server.");
+      const buf = req.body; if (!Buffer.isBuffer(buf) || buf.length < 100) return deny(res, 400, "Choose a picture file."); if (buf.length > 3 * 1024 * 1024) return deny(res, 413, "The picture is larger than 3 MB.");
+      const mime = sniff(buf); if (!mime) return deny(res, 415, "Use a JPEG, PNG or WebP picture.");
+      const path = `org-banners/${m.org.id}`; await BLOB.put(path, buf, mime); const banner = `${path}|${mime}|${Date.now()}`;
+      const r = await sbFetch("PATCH", "ecoscope_orgs", { banner }, `?id=eq.${enc(m.org.id)}`); if (!Array.isArray(r)) return fail(res, r, "save the banner");
+      log(req.auth.username, "Organisation banner changed", m.org.name); res.json({ ok: true, version: banner.split("|")[2] }); }
+    catch (e) { fail(res, e, "upload the banner"); } });
+  app.get("/api/org/banner", async (req, res) => { const m = await mine(req, res, false, false); if (!m) return;
+    try { if (!m.org.banner || !BLOB) return res.status(204).end(); const [path, mime] = m.org.banner.split("|"); const buf = await BLOB.get(path);
+      res.set({ "Content-Type": mime || "image/jpeg", "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff" }); res.send(buf); }
+    catch (e) { res.status(204).end(); } });
+  app.delete("/api/org/banner", async (req, res) => { const m = await mine(req, res, true, false); if (!m) return;
+    try { if (m.org.banner && BLOB) await BLOB.del(m.org.banner.split("|")[0]); await sbFetch("PATCH", "ecoscope_orgs", { banner: null }, `?id=eq.${enc(m.org.id)}`); log(req.auth.username, "Organisation banner removed", m.org.name); res.json({ ok: true }); }
+    catch (e) { fail(res, e, "remove the banner"); } });
 
   // ── EcoScope staff: review sign-ups, approve with seats, suspend, reactivate ──
   const staff = (req, res) => { if (!req.auth || !req.auth.admin) { deny(res, 403, "Administrator access only."); return false; } return true; };

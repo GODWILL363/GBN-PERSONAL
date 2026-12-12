@@ -1551,6 +1551,13 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
                       <input type="checkbox" checked={showComposite} onChange={e=>setShowComposite(e.target.checked)} style={{accentColor:C.purple}}/>
                       <span style={{color:C.text,fontSize:11}}>Show Composite Index</span>
                     </label>
+                    {orgMode&&onOrgNav&&<button onClick={()=>{
+                        const ctry=(COUNTRIES.find(x=>x.code===country)||{}).name;
+                        const draft={name:`Composite: ${varBasket.slice(0,3).map(b=>b.label).join(", ")}${varBasket.length>3?"…":""}`.slice(0,110),country:ctry,norm:compNorm,agg:compAgg,y0:startYear,y1:endYear,
+                          items:varBasket.map((b,i)=>({sourceId:b.sourceId,varCode:b.varCode,label:b.label,sourceName:b.sourceName,weight:compWeights[i]||1}))};
+                        try{ sessionStorage.setItem("ecoscope-insights-draft",JSON.stringify(draft)); }catch(e){ /* storage blocked */ }
+                        onOrgNav("insights"); setTimeout(()=>window.dispatchEvent(new Event("ecoscope-insights-draft")),50);
+                      }} title="Compute this composite for every country and explore it in Insights" style={{...pill(true,C.teal),marginTop:8,width:"100%",padding:"7px 10px",fontSize:11,fontWeight:700}}>Send to Insights → every country</button>}
                   </>
                 )}
               </div>
