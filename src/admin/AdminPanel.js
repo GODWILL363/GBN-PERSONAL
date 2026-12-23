@@ -8,6 +8,7 @@ import { AdminSupportInbox } from "../impact/tabs";
 import { btn, inp, pill, sel } from "../ui/login";
 import { AdminVault } from "../vault/vault";
 import { NewsButton } from "../ui/news";
+import { AdminBilling } from "../ui/Billing";
 import { AdminOrgsTab, ApprovalsTab, DeputiesTab, MyRequestsTab } from "./governance";
 
 // ══════════════════════════════════════════════
@@ -276,6 +277,7 @@ function AdminPanel({user, onLogout}) {
     {id:"overview",icon:"◈",label:"Overview",ok:isOwner||can("users")||can("plans")||can("activity")},
     {id:"users",icon:<Ico n="users"/>,label:"User Management",ok:can("users")||can("invites","edit")},
     {id:"subscriptions",icon:"⬡",label:"Subscriptions",ok:can("plans")},
+    {id:"billing",icon:<Ico n="key"/>,label:"Billing & prices",ok:isOwner},
     {id:"orgs",icon:<Ico n="building"/>,label:"Organisations",badge:isOwner?pendingOrgs:0,ok:can("orgs")},
     {id:"sources",icon:<Ico n="globe"/>,label:"Data Sources",ok:isOwner},
     {id:"vault",icon:"◆",label:"Data Vault",ok:can("vault")},
@@ -756,6 +758,7 @@ function AdminPanel({user, onLogout}) {
           {tab==="deputies"&&isOwner&&<DeputiesTab users={users} notify={notify}/>}
           {tab==="approvals"&&(isOwner?<ApprovalsTab notify={notify} onCount={setPendingApprovals}/>:<MyRequestsTab perms={perms} areas={areaInfo}/>)}
           {tab==="orgs"&&can("orgs")&&<AdminOrgsTab notify={notify} canEdit={can("orgs","edit")}/>}
+          {tab==="billing"&&isOwner&&<AdminBilling notify={notify}/>}
           {tab==="config"&&(
             <>
               <div><h2 style={{margin:0,fontSize:16,fontWeight:700,color:C.text}}><Ico n="settings"/> System Configuration</h2><p style={{margin:"3px 0 0",color:C.mid,fontSize:11,fontFamily:C.mono}}>Platform-wide settings — admin only</p></div>

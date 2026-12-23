@@ -9,7 +9,7 @@
 const crypto = require("crypto");
 const express = require("express");
 
-module.exports = function registerOrgs(app, { sbFetch, logActivity, auth }) {
+module.exports = function registerOrgs(app, { sbFetch, logActivity, auth, billing }) {
   const enc = encodeURIComponent; const clean = (s, n) => String(s ?? "").trim().slice(0, n);
   const ROLES = ["admin", "researcher", "viewer"];
   const KINDS = ["University", "Research institute", "Think tank", "Government ministry or agency", "Central bank", "Statistics office", "International organisation", "NGO or foundation", "Bank or financial firm", "Company", "Consultancy", "Other"];
@@ -186,6 +186,8 @@ module.exports = function registerOrgs(app, { sbFetch, logActivity, auth }) {
     try { const o = await orgOf(req.params.id); if (!o) return deny(res, 404, "Organisation not found."); if (o.status === "active") return deny(res, 409, "Already active.");
       const seats = Math.min(Math.max(parseInt(req.body && req.body.seats) || o.seats || 10, 1), 5000); const at = new Date().toISOString();
       await sbFetch("PATCH", "ecoscope_orgs", { status: "active", seats, approved_at: at, approved_by: req.auth.username }, `?id=eq.${enc(o.id)}`);
+      // billing: a new organisation starts a free trial (or "manual" when EcoScope bills it by invoice)
+      if (o.status === "pending" && billing && billing.orgApproved) { try { await billing.orgApproved(o.id, req.body && req.body.billing === "manual" ? "manual" : "trial"); } catch (e) { /* optional */ } }
       await sbFetch("PATCH", "ecoscope_users", { plan: "premium" }, `?org_id=eq.${enc(o.id)}&account_type=eq.org_owner`);
       if (o.status === "suspended") await setOrgUsers(o.id, "active", "suspended");
       const owner = await userBy(`?org_id=eq.${enc(o.id)}&account_type=eq.org_owner&select=username,email`); if (owner) auth.forget(owner.username);

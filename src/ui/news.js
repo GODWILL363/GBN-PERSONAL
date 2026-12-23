@@ -6,6 +6,9 @@ import { MiniMd } from "./chatkit";
 
 // Release notes shipped with the app. Add the newest at the top with each deploy.
 export const RELEASES = [
+  { id: "rel-11", ts: "2026-12-23T12:00:00Z", when: "23 Dec 2026", kind: "upgrade", version: "Update 11", title: "Plans & billing: pay by card or mobile money",
+    body: "- **Plans & billing** in your profile menu: Pro and Premium, monthly or yearly.\n- Pay by **card in US dollars** (Stripe) or by **mobile money or card in Ghana cedis** (Paystack: MTN MoMo, Telecel Cash, AirtelTigo Money).\n- **Try Pro free for 14 days**, no card needed.\n- **Discount codes**, receipts by email, and cancel any time (you keep access to the end of the paid period).\n- **Organisations** pay per seat from **Billing** in the left menu, after a free trial.",
+  },
   { id: "rel-10c", ts: "2026-12-23T08:00:00Z", when: "23 Dec 2026", kind: "upgrade", version: "Update 10c", title: "A fresher look for your workspace",
     body: "- **My tools** now shares the organisation workspace look: a banner with EcoScope artwork that changes with the time of day (city by day, hills at dusk, the data grid at night), softer panels and rounded cards.\n- Hide or show the banner from your profile menu. Nothing has moved: every button and panel is where it was.",
   },

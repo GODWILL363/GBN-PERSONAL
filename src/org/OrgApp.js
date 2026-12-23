@@ -10,6 +10,7 @@ import { btn, inp, pill, sel } from "../ui/login";
 import { Dashboard } from "../dashboard/Dashboard";
 import { Insights } from "./Insights";
 import { Art } from "../ui/Art";
+import { OrgBilling, useBillingReturn } from "../ui/Billing";
 
 const MIN_W = 1024;
 const KINDS = ["University", "Research institute", "Think tank", "Government ministry or agency", "Central bank", "Statistics office", "International organisation", "NGO or foundation", "Bank or financial firm", "Company", "Consultancy", "Other"];
@@ -22,7 +23,7 @@ const ROLE_INFO = {
 const ROLE_COL = { owner: () => C.purple, admin: () => C.gold, researcher: () => C.teal, viewer: () => C.blue };
 const FEATURE_ICON = { finance: "chart", impact: "compare", ecoscript: "sheet", ai: "sparkle", share: "users" };
 const DEFAULT_ACCESS = (role) => ({ finance: true, impact: true, ecoscript: true, ai: true, share: role !== "viewer" });
-const NAV = [["home", "Home", "dash"], ["insights", "Insights", "globe"], ["workspace", "My tools", "chart"], ["team", "Team", "users"], ["projects", "Projects", "briefcase"], ["activity", "Activity", "clipboard"], ["data", "Resources", "book"], ["support", "Support", "message"], ["profile", "Profile", "settings"]];
+const NAV = [["home", "Home", "dash"], ["insights", "Insights", "globe"], ["workspace", "My tools", "chart"], ["team", "Team", "users"], ["projects", "Projects", "briefcase"], ["activity", "Activity", "clipboard"], ["data", "Resources", "book"], ["billing", "Billing", "key"], ["support", "Support", "message"], ["profile", "Profile", "settings"]];
 // banner text per section (the artwork or the organisation's own photo sits behind it)
 const HERO = {
   home: { art: "city", title: (o) => o.name, lines: (o) => [[o.kind, o.country].filter(Boolean).join(" · ") || "Organisation workspace", "Your team's home on EcoScope: activity, projects and shared data in one place."] },
@@ -31,6 +32,7 @@ const HERO = {
   projects: { art: "city", title: () => "Team projects", lines: () => ["Share your projects with the whole organisation.", "Admins and researchers edit; viewers read."] },
   activity: { art: "grid", title: () => "Activity", lines: () => ["Everything your team did, by day and by member."] },
   data: { art: "dusk", title: () => "Resources", lines: () => ["Organisation datasets, roles and the rules for who can change what."] },
+  billing: { art: "grid", title: () => "Billing", lines: () => ["Seats, payments and receipts for your organisation.", "Pay by card in US dollars, or by mobile money or card in Ghana cedis."] },
   support: { art: "city", title: () => "Support", lines: () => ["We are here to help your team get the most from EcoScope."] },
   profile: { art: "dusk", title: () => "Profile", lines: () => ["Your organisation's details, banner and your own job title."] },
 };
@@ -99,6 +101,8 @@ export function OrgApp({ user, onLogout }) {
   const theme = (me && me.settings && me.settings.theme) || (user.settings && user.settings.theme) || "dark";
   useMemo(() => applyTheme(theme), [theme]);
   const photo = useBanner(me && me.org && me.org.banner);
+  const [billRet, setBillRet] = useBillingReturn(() => reload());
+  useEffect(() => { if (billRet && billRet.open && !billRet.busy) { setSec("billing"); if (billRet.msg) say(billRet.msg, billRet.bad ? "err" : "ok"); setBillRet(null); } }, [billRet, say, setBillRet]);
 
   if (!wide) return (<div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: C.font, display: "flex", alignItems: "center", justifyContent: "center", padding: 28 }}>
     <style>{globalCSS()}</style>
@@ -113,6 +117,7 @@ export function OrgApp({ user, onLogout }) {
   const fullUser = { ...user, ...me, account_type: me.account_type, org: me.org, org_access: me.org_access };
   if (org.status !== "active") return <Pending org={org} isAdmin={isAdmin} onLogout={onLogout} onSaved={reload} />;
   const h = HERO[sec];
+  const blocked = !!org.billing_blocked && !["billing", "support", "profile"].includes(sec);
   const sideBg = C.scheme === "light" ? C.card : C.surface;
 
   return (
@@ -124,16 +129,17 @@ export function OrgApp({ user, onLogout }) {
           <div style={{ minWidth: 0 }}><div style={{ fontWeight: 800, fontSize: 14, lineHeight: 1.15, color: C.scheme === "light" ? "#1b6f7a" : C.cyan, textTransform: "uppercase", letterSpacing: ".02em" }}>{org.name}</div>
             <div style={{ fontSize: 9, color: C.dim, letterSpacing: ".14em", marginTop: 3 }}>ON ECOSCOPE</div></div>
         </button>
-        {NAV.map(([k, l, ic], i) => <button key={k} className="eco-org-nav" onClick={() => go(k)} aria-current={sec === k ? "page" : undefined}
-          style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 12px", marginTop: i === 7 ? 18 : 0, borderRadius: 8, border: "none", cursor: "pointer", fontSize: 14, textAlign: "left", fontWeight: sec === k ? 600 : 400, background: sec === k ? (C.scheme === "light" ? "#e4f1f2" : `${C.cyan}1c`) : "transparent", color: sec === k ? (C.scheme === "light" ? "#14606a" : C.cyan) : C.mid, transition: "background .15s,color .15s" }}>
+        {NAV.filter(([k]) => k !== "billing" || isAdmin).map(([k, l, ic]) => <button key={k} className="eco-org-nav" onClick={() => go(k)} aria-current={sec === k ? "page" : undefined}
+          style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 12px", marginTop: k === "support" ? 18 : 0, borderRadius: 8, border: "none", cursor: "pointer", fontSize: 14, textAlign: "left", fontWeight: sec === k ? 600 : 400, background: sec === k ? (C.scheme === "light" ? "#e4f1f2" : `${C.cyan}1c`) : "transparent", color: sec === k ? (C.scheme === "light" ? "#14606a" : C.cyan) : C.mid, transition: "background .15s,color .15s" }}>
           <span style={{ fontSize: 16, width: 18, display: "inline-flex", justifyContent: "center" }}><Ico n={ic} /></span>{l}</button>)}
         <button onClick={onLogout} className="eco-org-nav" style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontSize: 14, background: "transparent", color: C.mid, textAlign: "left" }}><span style={{ width: 18, textAlign: "center" }}>⇤</span>Log out</button>
         <div style={{ flex: 1 }} />
         <div style={{ display: "flex", alignItems: "center", gap: 9, padding: "10px 8px", borderTop: `1px solid ${C.border}` }}><Avatar name={me.username} size={30} /><div style={{ minWidth: 0 }}><div style={{ fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" }}>{me.username}</div><div style={{ fontSize: 10, color: C.dim }}>{role === "owner" ? "Account owner" : role}</div></div></div>
       </aside>
       <div id="org-main" ref={mainRef} style={{ flex: 1, minWidth: 0, overflowY: sec === "workspace" ? "hidden" : "auto", overflowX: "hidden", position: "relative" }}>
-        {seenWs && <div style={{ display: sec === "workspace" ? "block" : "none", height: "100%" }}><Dashboard user={fullUser} onLogout={onLogout} orgMode onOrgNav={go} /></div>}
-        {sec !== "workspace" && <>
+        {blocked && <Blocked isAdmin={isAdmin} go={go} />}
+        {!blocked && seenWs && <div style={{ display: sec === "workspace" ? "block" : "none", height: "100%" }}><Dashboard user={fullUser} onLogout={onLogout} orgMode onOrgNav={go} /></div>}
+        {!blocked && sec !== "workspace" && <>
           <Hero kind={h.art} photo={photo} title={h.title(org)} lines={h.lines(org)}>
             {sec === "home" && <div style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
               <button onClick={() => go("insights")} style={{ ...btn(), padding: "10px 18px", fontSize: 13 }}>Explore Insights</button>
@@ -142,6 +148,9 @@ export function OrgApp({ user, onLogout }) {
           </Hero>
           <div style={{ maxWidth: sec === "insights" ? 1340 : 1240, margin: "0 auto", padding: "30px 34px 60px" }}>
             <div key={sec} className="eco-org-sec" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              {isAdmin && org.billing_status === "trial" && sec !== "billing" && <div role="status" style={{ display: "flex", alignItems: "center", gap: 12, background: `${C.gold}14`, border: `1px solid ${C.gold}55`, borderRadius: 10, padding: "9px 14px", fontSize: 13 }}>
+                <span style={{ flex: 1 }}>Free trial until <b>{new Date(org.billing_until).toLocaleDateString()}</b>. Choose your seats to keep the workspace afterwards.</span><button onClick={() => go("billing")} style={{ ...btn(), padding: "6px 14px", fontSize: 12 }}>Billing</button></div>}
+              {sec === "billing" && <OrgBilling onChanged={reload} />}
               {sec === "home" && <Home me={me} org={org} isAdmin={isAdmin} go={go} />}
               {sec === "insights" && <>
                 <div style={{ textAlign: "center", color: C.mid, fontSize: 13, marginBottom: 4 }}>Our interactive tool is <b style={{ color: C.text }}>only available on a computer</b> for the best experience.</div>
@@ -437,4 +446,15 @@ function BannerUpload({ org, say, onSaved }) {
       {org.banner && <button disabled={busy} onClick={async () => { setBusy(true); try { await fetch("/api/org/banner", { method: "DELETE" }); say("Banner removed"); onSaved && onSaved(); } catch (e) { say(e.message, "err"); } setBusy(false); }} style={{ ...pill(false, C.red), color: C.red, padding: "8px 14px" }}>Use EcoScope artwork</button>}
     </div>
   </Panel>);
+}
+
+// ── the organisation's trial or paid period has ended ──
+function Blocked({ isAdmin, go }) {
+  return (<div style={{ minHeight: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 40 }}>
+    <div style={{ maxWidth: 520, textAlign: "center", background: C.card, border: `1px solid ${C.border}`, borderRadius: 18, padding: "34px 36px", boxShadow: C.shadow }}>
+      <div style={{ fontSize: 34, color: C.gold, marginBottom: 10 }}><Ico n="lock" /></div>
+      <h2 style={{ margin: "0 0 10px", fontSize: 20 }}>Your organisation's plan has ended</h2>
+      <p style={{ color: C.mid, fontSize: 14, lineHeight: 1.6, margin: "0 0 18px" }}>{isAdmin ? "The free trial or paid period is over. Everything your team made is kept. Choose your seats and pay to switch the workspace back on." : "Everything your team made is kept. Ask your organisation's owner or an admin to renew the plan in Billing."}</p>
+      <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>{isAdmin && <button onClick={() => go("billing")} style={{ ...btn(), padding: "10px 20px" }}>Go to Billing</button>}<button onClick={() => go("support")} style={{ ...pill(false), padding: "10px 16px" }}>Contact EcoScope</button></div>
+    </div></div>);
 }

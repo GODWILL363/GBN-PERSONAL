@@ -147,7 +147,7 @@ const US = {
   async orgActivity(user){ return this._p('GET', `/api/org/activity${user ? `?user=${encodeURIComponent(user)}` : ''}`); },
   async orgShareProject(project_id){ return this._p('POST', '/api/org/share-project', { project_id }); },
   async adminOrgs(){ return this._p('GET', '/api/admin/orgs'); },
-  async adminOrgApprove(id, seats){ return this._p('POST', `/api/admin/orgs/${encodeURIComponent(id)}/approve`, { seats }); },
+  async adminOrgApprove(id, seats, billing){ return this._p('POST', `/api/admin/orgs/${encodeURIComponent(id)}/approve`, { seats, billing }); },
   async adminOrgSuspend(id){ return this._p('POST', `/api/admin/orgs/${encodeURIComponent(id)}/suspend`, {}); },
   async adminOrgUpdate(id, patch){ return this._p('PATCH', `/api/admin/orgs/${encodeURIComponent(id)}`, patch); },
 

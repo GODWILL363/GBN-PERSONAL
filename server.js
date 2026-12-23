@@ -13,7 +13,10 @@ const SUPABASE_KEY = process.env.SUPABASE_KEY || "";
 const ANTHROPIC_KEY = process.env.ANTHROPIC_KEY || "";
 
 const jsonSmall = express.json({ limit: "2mb" }), jsonBig = express.json({ limit: "25mb" });
-app.use((req, res, next) => (req.path.startsWith("/api/projects") || req.path.startsWith("/api/admin/library") || req.path.startsWith("/api/insights/indices") ? jsonBig : jsonSmall)(req, res, next)); // projects and Vault datasets carry tables
+// payment webhooks need the exact bytes the provider signed
+const rawWebhook = express.raw({ type: "*/*", limit: "1mb" });
+app.use((req, res, next) => { if (/^\/api\/billing\/(stripe|paystack)\/webhook$/.test(req.path)) return rawWebhook(req, res, () => { req.rawBody = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : ""; next(); }); next(); });
+app.use((req, res, next) => (/^\/api\/billing\/(stripe|paystack)\/webhook$/.test(req.path) ? next() : (req.path.startsWith("/api/projects") || req.path.startsWith("/api/admin/library") || req.path.startsWith("/api/insights/indices") ? jsonBig : jsonSmall)(req, res, next))); // projects and Vault datasets carry tables
 // security headers on every response; the Content-Security-Policy is report-only for now, so it cannot break the app
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -41,7 +44,8 @@ const AUTH = require("./auth_projects")(app, { sbFetch, mail: MAIL });
 require("./library_routes")(app, { sbFetch }); // Data Vault: admin-published datasets for chosen plans and users
 require("./snapshot_routes")(app, { sbFetch });     // My snapshots: saved chart pictures (see snapshot_routes.js)
 const DEPUTY = require("./deputy_routes")(app, { sbFetch, auth: AUTH, logActivity, port: PORT }); AUTH.setDeputyGate(DEPUTY.gate); // deputy admins and the approval queue
-const ORG = require("./org_routes")(app, { sbFetch, logActivity, auth: AUTH });  // Premium organisation console (see org_routes.js)
+const BILLING = require("./billing_routes")(app, { sbFetch, logActivity, auth: AUTH, mail: MAIL }); // paid plans: Stripe and Paystack (see billing_routes.js)
+const ORG = require("./org_routes")(app, { sbFetch, logActivity, auth: AUTH, billing: BILLING });  // Premium organisation console (see org_routes.js)
 require("./insights_routes")(app, { sbFetch, logActivity }); // Insights: the reference index and organisations' own composite indices
 require("./news_routes")(app, { sbFetch });         // What's new: update and upgrade notices under the bell (see news_routes.js)
 // AI runs only on the server's key: never store personal Anthropic keys in user settings
@@ -176,7 +180,9 @@ app.post("/api/users/:username/plan", async (req, res) => {
   if (!["free", "pro", "premium"].includes(plan)) return res.status(400).json({ error: "Unknown plan. Use free, pro or premium." });
   if (!["active", "suspended", "invited"].includes(plan_status)) return res.status(400).json({ error: "Unknown account status." });
   try {
-    await sbFetch("PATCH", "ecoscope_users", { plan, plan_status }, `?username=eq.${encodeURIComponent(username)}`);
+    // a plan given by an admin is "manual": billing never changes or removes it
+    let r = await sbFetch("PATCH", "ecoscope_users", { plan, plan_status, plan_source: plan === "free" ? null : "manual", plan_until: null }, `?username=eq.${encodeURIComponent(username)}`);
+    if (!Array.isArray(r)) r = await sbFetch("PATCH", "ecoscope_users", { plan, plan_status }, `?username=eq.${encodeURIComponent(username)}`); // before supabase_upgrade_7.sql
     await logActivity(req.auth ? req.auth.username : "admin", "Plan Changed", `${username} → ${plan} (${plan_status})`);
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }

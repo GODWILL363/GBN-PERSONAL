@@ -228,7 +228,7 @@ Object.defineProperty(PLANS, "organisation", { value: {id:"organisation",name:"O
 // the plan a user actually gets: administrators and deputies see everything
 // organisation members get the Organisation plan, narrowed to the features their organisation allows them
 const planOf = (u) => { if (u && (u.role === "admin")) return PLANS.premium;
-  if (u && (u.account_type === "org_owner" || u.account_type === "org_member")) { if (!u.org || u.org.status !== "active") return PLANS.free;
+  if (u && (u.account_type === "org_owner" || u.account_type === "org_member")) { if (!u.org || u.org.status !== "active" || u.org.billing_blocked) return PLANS.free;
     const a = u.account_type === "org_owner" ? {} : (u.org_access || {}); const off = (k) => a[k] === false;
     return { ...PLANS.organisation, finance: off("finance") ? "none" : "premium", impact: !off("impact"), ecoscript: !off("ecoscript"), ai: !off("ai"), share: !off("share"), exports: off("exports") ? ["csv"] : PLANS.organisation.exports, access: a }; }
   const id = (u && u.plan) || "free"; return id === "organisation" ? PLANS.premium : PLANS[id] || PLANS.free; };

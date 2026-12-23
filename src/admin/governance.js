@@ -142,7 +142,7 @@ export function MyRequestsTab({ perms, areas }) {
 // ══════════════════════════════════════════════
 const ORG_ST = { pending: () => C.gold, active: () => C.teal, suspended: () => C.red, rejected: () => C.mid };
 export function AdminOrgsTab({ notify, canEdit }) {
-  const [orgs, setOrgs] = useState(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(""); const [seats, setSeats] = useState({}); const [view, setView] = useState("all");
+  const [orgs, setOrgs] = useState(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(""); const [seats, setSeats] = useState({}); const [bill, setBill] = useState({}); const [view, setView] = useState("all");
   const load = useCallback(async () => { try { const r = await US.adminOrgs(); setOrgs(r.orgs || []); setErr(""); } catch (e) { setOrgs([]); setErr(e.message); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
   const run = async (id, fn, msg) => { setBusy(id); try { const r = await fn(); if (!(r && r.queued)) notify(msg); await load(); } catch (e) { notify(e.message, "error"); } setBusy(""); };
@@ -163,7 +163,8 @@ export function AdminOrgsTab({ notify, canEdit }) {
           </div>
           {canEdit && <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
             <label style={{ display: "flex", alignItems: "center", gap: 6, color: C.mid, fontSize: 11 }}>Seats<input type="number" min={1} max={5000} value={s0} onChange={e => setSeats({ ...seats, [o.id]: e.target.value })} style={{ ...inp, width: 72, marginBottom: 0, padding: "5px 7px", fontSize: 12 }} aria-label={`Seats for ${o.name}`} /></label>
-            {o.status !== "active" && <button disabled={busy === o.id} onClick={() => run(o.id, () => US.adminOrgApprove(o.id, Number(s0)), o.status === "pending" ? `${o.name} approved` : `${o.name} reactivated`)} style={{ ...btn(C.teal), padding: "7px 14px", fontSize: 12 }}>{o.status === "pending" ? "Approve" : "Reactivate"}</button>}
+            {o.status === "pending" && <select value={bill[o.id] || "trial"} onChange={e => setBill({ ...bill, [o.id]: e.target.value })} aria-label="Billing" title="How this organisation pays" style={{ ...sel, width: 210, marginBottom: 0, padding: "5px 8px", fontSize: 11 }}><option value="trial">Free trial, then pays online</option><option value="manual">Invoice (no online payment)</option></select>}
+            {o.status !== "active" && <button disabled={busy === o.id} onClick={() => run(o.id, () => US.adminOrgApprove(o.id, Number(s0), bill[o.id] || "trial"), o.status === "pending" ? `${o.name} approved` : `${o.name} reactivated`)} style={{ ...btn(C.teal), padding: "7px 14px", fontSize: 12 }}>{o.status === "pending" ? "Approve" : "Reactivate"}</button>}
             {o.status === "active" && Number(s0) !== Number(o.seats || 10) && <button disabled={busy === o.id} onClick={() => run(o.id, () => US.adminOrgUpdate(o.id, { seats: Number(s0) }), "Seats updated")} style={{ ...pill(false, C.gold), padding: "6px 12px" }}>Save seats</button>}
             {(o.status === "pending" || o.status === "active") && <button disabled={busy === o.id} onClick={() => { if (window.confirm(o.status === "pending" ? `Decline ${o.name}'s sign-up?` : `Suspend ${o.name}? Every login of the organisation stops working until you reactivate it.`)) run(o.id, () => US.adminOrgSuspend(o.id), o.status === "pending" ? "Sign-up declined" : "Organisation suspended"); }} style={{ ...pill(false, C.red), color: C.red, padding: "6px 12px" }}>{o.status === "pending" ? "Decline" : "Suspend"}</button>}
           </div>}

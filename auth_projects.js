@@ -57,7 +57,7 @@ module.exports = function registerAuthProjects(app, { sbFetch, mail }) {
   let deputyGate = null; const setDeputyGate = (fn) => { deputyGate = fn; };
 
   // ── 3. Route rules ──
-  const PUBLIC = [["POST", /^\/api\/auth\/(login|register|accept-invite|forgot|reset)$/], ["POST", /^\/api\/org\/signup$/], ["GET", /^\/api\/auth\/(invite\/[a-f0-9]{40}|reset\/[a-f0-9]{64})$/], ["GET", /^\/api\/health$/], ["GET", /^\/api\/proxy-data$/]];
+  const PUBLIC = [["POST", /^\/api\/auth\/(login|register|accept-invite|forgot|reset)$/], ["POST", /^\/api\/org\/signup$/], ["GET", /^\/api\/auth\/(invite\/[a-f0-9]{40}|reset\/[a-f0-9]{64})$/], ["GET", /^\/api\/health$/], ["GET", /^\/api\/proxy-data$/], ["POST", /^\/api\/billing\/(stripe|paystack)\/webhook$/]];
   const ADMIN = [["GET", /^\/api\/users$/], ["DELETE", /^\/api\/users\/[^/]+$/], ["POST", /^\/api\/users\/invite$/], ["POST", /^\/api\/users\/[^/]+\/plan$/],
                  ["GET", /^\/api\/activity$/], ["GET", /^\/api\/requests$/], ["PATCH", /^\/api\/requests\/[^/]+$/], ["GET", /^\/api\/support\/threads$/], ["POST", /^\/api\/support\/status$/]];
   const deny = (res, code, msg, kind) => res.status(code).json({ error: msg, code: kind });
@@ -272,15 +272,19 @@ module.exports = function registerAuthProjects(app, { sbFetch, mail }) {
 
   // ── 4. Current user (used by the dashboard to refresh the plan) ──
   app.get("/api/me", async (req, res) => {
-    try { const r = await sbFetch("GET", "ecoscope_users", null, `?username=eq.${encodeURIComponent(req.auth.username)}&select=id,username,email,role,plan,plan_status,country,settings,created_at,last_login`);
+    try { let r = await sbFetch("GET", "ecoscope_users", null, `?username=eq.${encodeURIComponent(req.auth.username)}&select=id,username,email,role,plan,plan_status,country,settings,created_at,last_login,plan_source,plan_until,trial_used_at`);
+      if (!Array.isArray(r)) r = await sbFetch("GET", "ecoscope_users", null, `?username=eq.${encodeURIComponent(req.auth.username)}&select=id,username,email,role,plan,plan_status,country,settings,created_at,last_login`); // before supabase_upgrade_7.sql
       if (!Array.isArray(r) || !r.length) return deny(res, 401, "Account not found. Please sign in again.", "auth_required"); const me = { ...r[0], admin_perms: req.auth.role === "deputy" ? req.auth.perms : undefined };
       // organisation accounts: the organisation, its status and this member's role and feature access
       if (req.auth.account && req.auth.account !== "individual" && req.auth.org_id) { me.account_type = req.auth.account; me.org_access = req.auth.org_access;
-        try { let os = await sbFetch("GET", "ecoscope_orgs", null, `?id=eq.${encodeURIComponent(req.auth.org_id)}&select=id,name,status,country,kind,team_size,seats,website,about,email,created_at,banner`);
+        try { let os = await sbFetch("GET", "ecoscope_orgs", null, `?id=eq.${encodeURIComponent(req.auth.org_id)}&select=id,name,status,country,kind,team_size,seats,website,about,email,created_at,banner,billing_status,billing_until`);
+          if (!Array.isArray(os)) os = await sbFetch("GET", "ecoscope_orgs", null, `?id=eq.${encodeURIComponent(req.auth.org_id)}&select=id,name,status,country,kind,team_size,seats,website,about,email,created_at,banner`); // before supabase_upgrade_7.sql
           if (!Array.isArray(os)) os = await sbFetch("GET", "ecoscope_orgs", null, `?id=eq.${encodeURIComponent(req.auth.org_id)}&select=id,name,status,country,kind,team_size,seats,website,about,email,created_at`); // before supabase_upgrade_6.sql
           const ms = await sbFetch("GET", "ecoscope_org_members", null, `?org_id=eq.${encodeURIComponent(req.auth.org_id)}&username=eq.${encodeURIComponent(me.username)}&select=role`);
           if (Array.isArray(os) && os[0]) { me.org = { ...os[0], banner: os[0].banner ? String(os[0].banner).split("|")[2] || "1" : null, my_role: req.auth.account === "org_owner" ? "owner" : (Array.isArray(ms) && ms[0] ? ms[0].role : "viewer") };
-            me.org_title = undefined; me.plan = os[0].status === "active" ? "organisation" : "free"; } } catch (e) { /* organisations not set up */ } }
+            me.org_title = undefined; me.plan = os[0].status === "active" ? "organisation" : "free";
+            // an organisation whose trial or paid period ran out keeps its data but loses the paid tools until it pays
+            if (os[0].status === "active" && os[0].billing_status === "expired") { me.plan = "free"; me.org.billing_blocked = true; } } } catch (e) { /* organisations not set up */ } }
       else me.account_type = "individual";
       res.json(me);
     } catch (e) { res.status(500).json({ error: e.message }); }

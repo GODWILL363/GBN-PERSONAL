@@ -2,6 +2,7 @@
 import { ProjectChat, getSeen } from "../ui/chatkit";
 import { Logo } from "../ui/Logo";
 import { Art, artForNow, greeting } from "../ui/Art";
+import { BillingModal, useBillingReturn } from "../ui/Billing";
 import { ecoMissingReport, ecoPadSeries } from "../analysis/missing";
 import { NewsButton } from "../ui/news";
 import { SnapshotGallery } from "../ui/snapshots";
@@ -31,6 +32,7 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
   const [showUserMenu,setShowUserMenu]=useState(false);
   const [upgradeModal,setUpgradeModal]=useState(null); // {feature, requiredPlan}
   const [showUpgradeReq,setShowUpgradeReq]=useState(false);
+  const [billingRet,setBillingRet]=useBillingReturn(()=>window.dispatchEvent(new Event("ecoscope-update")));
   const [settingsTab,setSettingsTab]=useState("account");
   // Load a {headers, rows} table into the dashboard as imported series (used by the CSV import and by Data structure)
   const [panelPick,setPanelPick]=useState(null); // long panel file waiting for the user to choose units
@@ -1110,7 +1112,7 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
                   ...(!orgMode&&!isMobile?[{icon:<Ico n="sparkle"/>,label:showBanner?"Hide the banner":"Show the banner",action:()=>{ setShowBanner(!showBanner); setShowUserMenu(false); }}]:[]),
                   ...(liveUser.role==="deputy"?[{icon:<Ico n="lock"/>,label:"Back to the admin panel",action:()=>{ try{sessionStorage.removeItem("eco_deputy_ws");}catch(e){} window.location.reload(); }}]:[]),
                   null,
-                  ...(orgMode?[]:[{icon:<Ico n="arrowup"/>,label:"Request plan upgrade",action:()=>{setShowUpgradeReq(true);setShowUserMenu(false);}}]),
+                  ...(orgMode?[]:[{icon:<Ico n="arrowup"/>,label:"Plans & billing",action:()=>{setBillingRet({open:true});setShowUserMenu(false);}}]),
                   {icon:<Ico n="message"/>,label:"Help & support chat",action:()=>openSupport("assistant")},
                   null,
                   {icon:<Ico n="globe"/>,label:"IESGDI open data",action:()=>{openIesgi("/data");setShowUserMenu(false);}},
@@ -2275,7 +2277,9 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
         </div>
       )}
 
-      {upgradeModal&&<UpgradeModal key={upgradeModal.feature} feature={upgradeModal.feature} requiredPlan={upgradeModal.requiredPlan||"pro"} onClose={()=>setUpgradeModal(null)} onUpgrade={()=>{setUpgradeModal(null);setShowUpgradeReq(true);}}/>}
+      {upgradeModal&&<UpgradeModal key={upgradeModal.feature} feature={upgradeModal.feature} requiredPlan={upgradeModal.requiredPlan||"pro"} onClose={()=>setUpgradeModal(null)} onUpgrade={()=>{setUpgradeModal(null);if(orgMode)setShowUpgradeReq(true);else setBillingRet({open:true});}}/>}
+      {!orgMode&&billingRet&&billingRet.open&&(billingRet.busy?<div role="status" style={{position:"fixed",inset:0,background:"rgba(0,0,0,.45)",zIndex:9500,display:"flex",alignItems:"center",justifyContent:"center"}}><div style={{background:C.surface,borderRadius:12,padding:"18px 24px",fontSize:14,color:C.text}}>{billingRet.msg}</div></div>
+        :<BillingModal startNote={billingRet.msg?{msg:billingRet.msg,bad:billingRet.bad}:null} onClose={()=>setBillingRet(null)} onChanged={()=>window.dispatchEvent(new Event("ecoscope-update"))} onRequest={()=>{setBillingRet(null);setShowUpgradeReq(true);}}/>)}
       {showUpgradeReq&&<UpgradeRequestModal user={liveUser} currentPlan={liveUser.plan||"free"} onClose={()=>setShowUpgradeReq(false)}/>}
 
       <style>{globalCSS()}</style>
