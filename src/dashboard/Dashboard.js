@@ -1,6 +1,7 @@
 // dashboard/Dashboard.js — split from App.js (code unchanged; only imports and exports were added)
 import { ProjectChat, getSeen } from "../ui/chatkit";
 import { Logo } from "../ui/Logo";
+import { Art, artForNow, greeting } from "../ui/Art";
 import { ecoMissingReport, ecoPadSeries } from "../analysis/missing";
 import { NewsButton } from "../ui/news";
 import { SnapshotGallery } from "../ui/snapshots";
@@ -68,6 +69,9 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
   const isMobile=useIsMobile();
   const isResizing=useRef(false);
   const T=useMemo(()=>({...applyTheme(settings.theme||"dark")}), [settings.theme]);
+  const [showBanner,setShowBannerRaw]=useState(()=>{ try{ return localStorage.getItem("ecoscope-banner")!=="off"; }catch(e){ return true; } });
+  const setShowBanner=(on)=>{ setShowBannerRaw(on); try{ localStorage.setItem("ecoscope-banner",on?"on":"off"); }catch(e){ /* storage blocked */ } };
+  const bannerArt=useMemo(()=>artForNow(),[]);
   const plan=planOf(liveUser); const tier=plan.tier; const minYear=CURRENT_YEAR-plan.maxYears;
 
   const startResize=useCallback((e)=>{
@@ -107,6 +111,7 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
   const [animate,setAnimate]=useState(false);
   const [animTick,setAnimTick]=useState(0);
   const [engineAnalysis,setEngineAnalysis]=useState(null);
+  const [engineOpen,setEngineOpen]=useState(true); const [deepOpen,setDeepOpen]=useState(true);
   const [distCurveType,setDistCurveType]=useState("normal"); // normal | skew | histogram
   const [viewMode,setViewMode]=useState("chart");
 
@@ -839,7 +844,7 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
   // AI Insight
   const getInsight=async()=>{
     if(!data.length) return;
-    setAiLoading(true);setInsight("");setAiError("");
+    setAiLoading(true);setInsight("");setAiError("");setDeepOpen(true);
     try{
       const summary=data.slice(-15).map(d=>`${d.year}:${fmtVal(d.value,currentVar.fmt)}`).join(", ");
       const sr=await fetch("/api/insight",{
@@ -1022,11 +1027,25 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
     return out; },[dashBasket, importedRaw, datasets]);
   // <<< PROJECT STATE <<<
 
+  const light=C.scheme==="light";
   return (
     <div style={{background:T.bgGrad||T.bg,minHeight:vh(100),fontFamily:C.font,color:T.text,display:"flex",flexDirection:"column",height:vh(100),overflow:"hidden"}}>
 
+      {/* BANNER — the same artwork as the organisation workspace (individual accounts, wide screens; can be hidden) */}
+      {!orgMode&&!isMobile&&showBanner&&<div style={{position:"relative",height:78,flexShrink:0,overflow:"hidden",background:"#334"}}>
+        <Art kind={bannerArt}/>
+        <div style={{position:"relative",height:"100%",display:"flex",alignItems:"center",padding:"0 20px",gap:12}}>
+          <div style={{background:C.card,borderRadius:14,padding:"9px 18px",boxShadow:"0 8px 26px rgba(0,0,0,.18)",display:"flex",alignItems:"baseline",gap:14,minWidth:0,maxWidth:"70%"}}>
+            <span style={{fontSize:18,fontWeight:500,color:C.text,whiteSpace:"nowrap",letterSpacing:"-.01em"}}>{greeting()}, {user.username}</span>
+            <span style={{fontSize:12,color:C.mid,fontWeight:300,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{(COUNTRIES.find(x=>x.code===country)||{}).name||""}{varBasket.length?` · ${varBasket.length} variable${varBasket.length>1?"s":""} chosen`:" · choose variables on the left to begin"}</span>
+          </div>
+          <span style={{flex:1}}/>
+          <button onClick={()=>setShowBanner(false)} title="Hide the banner (bring it back from your profile menu)" aria-label="Hide the banner" style={{background:"rgba(255,255,255,.82)",border:"none",borderRadius:"50%",width:26,height:26,cursor:"pointer",color:"#334",fontSize:15,lineHeight:"26px",boxShadow:"0 2px 8px rgba(0,0,0,.18)"}}>×</button>
+        </div>
+      </div>}
+
       {/* HEADER */}
-      <header style={{background:T.surface,borderBottom:`1px solid ${T.border}`,padding:isMobile?"8px 10px":"10px 20px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexShrink:0,zIndex:300,position:"relative",maxWidth:"100vw",minWidth:0}}>
+      <header style={{background:light?C.card:T.surface,borderBottom:`1px solid ${T.border}`,boxShadow:light?"0 2px 10px rgba(11,20,36,.05)":"none",padding:isMobile?"8px 10px":"10px 20px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexShrink:0,zIndex:300,position:"relative",maxWidth:"100vw",minWidth:0}}>
         <div style={{display:"flex",alignItems:"center",gap:isMobile?8:12,minWidth:0,flexShrink:0}}>
           {isMobile&&<button onClick={()=>setSidebarOpen(o=>!o)} style={{background:C.gold,border:"none",cursor:"pointer",padding:9,borderRadius:6,display:"flex",flexDirection:"column",gap:4,flexShrink:0}}><span style={{display:"block",width:18,height:2,background:C.onGold,borderRadius:2}}/><span style={{display:"block",width:18,height:2,background:C.onGold,borderRadius:2}}/><span style={{display:"block",width:18,height:2,background:C.onGold,borderRadius:2}}/></button>}
           <Logo size={32}/>
@@ -1088,6 +1107,7 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
                   ...(plan.finance!=="none"?[{icon:<Ico n="chart"/>,label:"Financial Engineering Lab",action:()=>{setShowFinance(true);setShowUserMenu(false);}}]:[]),
                   ...(!orgMode||plan.impact?[{icon:<Ico n="compare"/>,label:"Policy Impact Lab",action:()=>{setShowImpact(true);setShowUserMenu(false);}}]:[]),
                   ...(orgMode&&onOrgNav?[{icon:<Ico n="building"/>,label:"Organisation home",action:()=>{ setShowUserMenu(false); onOrgNav("home"); }}]:[]),
+                  ...(!orgMode&&!isMobile?[{icon:<Ico n="sparkle"/>,label:showBanner?"Hide the banner":"Show the banner",action:()=>{ setShowBanner(!showBanner); setShowUserMenu(false); }}]:[]),
                   ...(liveUser.role==="deputy"?[{icon:<Ico n="lock"/>,label:"Back to the admin panel",action:()=>{ try{sessionStorage.removeItem("eco_deputy_ws");}catch(e){} window.location.reload(); }}]:[]),
                   null,
                   ...(orgMode?[]:[{icon:<Ico n="arrowup"/>,label:"Request plan upgrade",action:()=>{setShowUpgradeReq(true);setShowUserMenu(false);}}]),
@@ -1117,7 +1137,8 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
         {isMobile&&sidebarOpen&&<div onClick={()=>setSidebarOpen(false)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:98}}/>}
         {/* SIDEBAR - hidden overlay on mobile, fixed panel on desktop */}
         <aside id="scroll-sidebar" style={{
-          background:T.surface,
+          background:light?C.card:T.surface,
+          boxShadow:light&&!isMobile?"2px 0 10px rgba(11,20,36,.04)":undefined,
           borderRight:`1px solid ${T.border}`,
           display:"flex",
           flexDirection:"column",
@@ -1597,10 +1618,10 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
         {/* MAIN CONTENT */}
         {/* DRAG HANDLE */}
         <div onMouseDown={startResize} style={{width:isMobile?0:4,cursor:"col-resize",background:"transparent",borderLeft:`1px solid ${T.border}`,flexShrink:0,transition:"background .15s",display:isMobile?"none":"flex",alignItems:"center",justifyContent:"center"}} onMouseEnter={e=>e.currentTarget.style.background=C.gold} onMouseLeave={e=>e.currentTarget.style.background="transparent"}><div style={{width:2,height:40,borderRadius:2,background:"transparent"}}/></div>
-        <main id="scroll-main" style={{flex:1,overflowY:"auto",padding:18,display:"flex",flexDirection:"column",gap:16,background:T.bg}}>
+        <main id="scroll-main" style={{flex:1,overflowY:"auto",padding:isMobile?14:22,display:"flex",flexDirection:"column",gap:16,background:T.bg}}>
 
           {/* Source info banner */}
-          <div style={{display:"flex",alignItems:isMobile?"flex-start":"center",gap:isMobile?6:12,padding:isMobile?"8px 12px":"10px 16px",background:`${source.color}0f`,border:`1px solid ${source.color}33`,borderRadius:6,flexDirection:isMobile?"column":"row"}}>
+          <div style={{display:"flex",alignItems:isMobile?"flex-start":"center",gap:isMobile?6:12,padding:isMobile?"8px 12px":"10px 16px",background:`${source.color}0f`,border:`1px solid ${source.color}33`,borderRadius:12,flexDirection:isMobile?"column":"row"}}>
             <div style={{width:8,height:8,borderRadius:"50%",background:source.color,flexShrink:0}}/>
             <div style={{flex:1}}>
               <span style={{color:ink(source.color),fontWeight:700,fontSize:12}}>{source.name}</span>
@@ -2098,20 +2119,24 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
                 </div>
                 <p style={{margin:0,fontSize:11,color:C.mid,fontFamily:C.mono}}>Automatic quantitative analysis · trends, outliers, volatility, correlations · {cc.flag} {cc.name}</p>
               </div>
+              <div style={{display:"flex",gap:8,alignItems:"center"}}>
+              {engineAnalysis&&<button onClick={()=>setEngineOpen(o=>!o)} aria-expanded={engineOpen} style={{...pill(false),fontSize:11,padding:"7px 12px"}}>{engineOpen?"▴ Hide":"▾ Show results"}</button>}
+              {engineAnalysis&&<button onClick={()=>{setEngineAnalysis(null);setEngineOpen(true);}} title="Clear the results" style={{...pill(false),fontSize:11,padding:"7px 10px"}}>Clear</button>}
               <button onClick={()=>{
                 const list=allVarDefsForEngine();
-                if(!list.length){setEngineAnalysis({error:"No data loaded to analyze."});return;}
-                setEngineAnalysis(generateEcoScopeAnalysis(list, cc.name));
+                if(!list.length){setEngineAnalysis({error:"No data loaded to analyze."});setEngineOpen(true);return;}
+                setEngineAnalysis(generateEcoScopeAnalysis(list, cc.name)); setEngineOpen(true);
               }} disabled={!data.length} style={{...btn(C.gold),opacity:!data.length?.5:1,cursor:!data.length?"not-allowed":"pointer",fontSize:11,padding:"9px 18px"}}>
                 ⬡ Analyze Data
               </button>
+              </div>
             </div>
-            {engineAnalysis&&engineAnalysis.error&&(
+            {engineAnalysis&&engineOpen&&engineAnalysis.error&&(
               <div style={{background:`${C.red}12`,border:`1px solid ${C.red}44`,borderRadius:6,padding:"12px 14px",marginTop:14}}>
                 <p style={{color:C.red,fontSize:11,fontFamily:C.mono,margin:0}}>{engineAnalysis.error}</p>
               </div>
             )}
-            {engineAnalysis&&!engineAnalysis.error&&(
+            {engineAnalysis&&engineOpen&&!engineAnalysis.error&&(
               <div style={{marginTop:14,display:"flex",flexDirection:"column",gap:12}}>
                 {engineAnalysis.sections.map((sec,i)=>(
                   <div key={i} style={{background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:6,padding:"12px 16px"}}>
@@ -2150,17 +2175,21 @@ function Dashboard({user, onLogout, orgMode=false, onOrgNav}) {
                 </div>
                 <p style={{margin:0,fontSize:11,color:C.mid,fontFamily:C.mono}}>Optional narrative AI analysis · {cc.flag} {cc.name} · {currentVar.name.substring(0,36)}</p>
               </div>
+              <div style={{display:"flex",gap:8,alignItems:"center"}}>
+              {(insight||aiError)&&<button onClick={()=>setDeepOpen(o=>!o)} aria-expanded={deepOpen} style={{...pill(false),fontSize:11,padding:"7px 12px"}}>{deepOpen?"▴ Hide":"▾ Show analysis"}</button>}
+              {(insight||aiError)&&!aiLoading&&<button onClick={()=>{setInsight("");setAiError("");setDeepOpen(true);}} title="Clear the analysis" style={{...pill(false),fontSize:11,padding:"7px 10px"}}>Clear</button>}
               <button onClick={()=>{if(plan.ai===false){window.alert("Your organisation has not turned on AI analysis for your login. Ask an organisation admin.");return;}if(!plan.aiInsights){setUpgradeModal({feature:"AI Economic Insights",requiredPlan:"pro"});return;}getInsight();}} disabled={aiLoading||!data.length} style={{...btn(plan.aiInsights?C.gold:C.dim),background:"transparent",color:plan.aiInsights?C.gold:C.dim,opacity:aiLoading||!data.length?.5:1,cursor:aiLoading||!data.length?"not-allowed":"pointer",fontSize:11,padding:"9px 18px",position:"relative"}}>
                 {aiLoading?"◌ Analysing…":"✦ Deep Analysis"}
                 {!plan.aiInsights&&<span style={{position:"absolute",top:-6,right:-6,background:C.gold,color:C.onGold,fontSize:9,fontWeight:700,borderRadius:4,padding:"2px 4px",fontFamily:C.mono}}>PRO</span>}
               </button>
+              </div>
             </div>
-            {aiError&&(
+            {aiError&&deepOpen&&(
               <div style={{background:`${C.red}12`,border:`1px solid ${C.red}44`,borderRadius:6,padding:"12px 14px",marginTop:14}}>
                 <p style={{color:C.red,fontSize:11,fontFamily:C.mono,margin:0}}>{aiError}</p>
               </div>
             )}
-            {insight&&(
+            {insight&&deepOpen&&(
               <div style={{background:C.surface,border:`1px solid ${C.borderHi}`,borderRadius:6,padding:"14px 16px",marginTop:14}}>
                 <div style={{color:C.mid,fontSize:10,fontFamily:C.mono,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:8}}>Analysis — {source.name} · {cc.name} · {currentVar.name}</div>
                 <p className="mono-relax" style={{color:C.text,fontSize:12.5,lineHeight:1.85,margin:0,fontFamily:C.mono,whiteSpace:"pre-wrap"}}>{insight}</p>

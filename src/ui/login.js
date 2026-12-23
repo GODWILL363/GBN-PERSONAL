@@ -93,7 +93,7 @@ const pill = (active, col=C.gold) => ({padding:"5px 11px",borderRadius:4,border:
 const btn = (col=C.gold) => ({background:col,color:C.onGold,border:`1px solid ${col}`,borderRadius:6,padding:"9px 18px",
   fontSize:13,fontWeight:600,fontFamily:C.font,cursor:"pointer",letterSpacing:"0.01em",boxShadow:"none"});
 const card = {
-  get background(){return C.card}, get border(){return `1px solid ${C.border}`}, borderRadius:6, padding:"16px 20px",
+  get background(){return C.card}, get border(){return `1px solid ${C.border}`}, borderRadius:12, padding:"16px 20px",
   get boxShadow(){return C.shadow}, position:"relative"};
 // ══════════════════════════════════════════════
 // LOGIN
